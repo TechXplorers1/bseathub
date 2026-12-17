@@ -5,11 +5,14 @@ import { RestaurantCard } from '@/components/home/RestaurantCard';
 import { fetchHomeFoods } from '@/services/api';
 import type { Restaurant } from '@/lib/types';
 import { Loader2 } from 'lucide-react';
+import { useDeliveryMode } from '@/context/DeliveryModeProvider';
+import { resolveServices, matchesDeliveryMode } from '@/lib/delivery-utils';
 
 export default function HomeFoodPage() {
   const [homeFoods, setHomeFoods] = useState<Restaurant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { deliveryMode } = useDeliveryMode();
 
   useEffect(() => {
     const loadHomeFoods = async () => {
@@ -22,6 +25,7 @@ export default function HomeFoodPage() {
           reviews: item.reviews ?? 0,
           categories: item.foodType ? [item.foodType] : (item.categories || ["Homemade"]),
           isOpen: item.isActive ?? true,
+          services: resolveServices(item),
           type: 'home-food' as const
         }));
         const currentUserId = typeof window !== 'undefined' ? localStorage.getItem('userId') : null;
@@ -59,9 +63,11 @@ export default function HomeFoodPage() {
     );
   }
 
+  const modeFilteredHomeFoods = homeFoods.filter(h => matchesDeliveryMode(h, deliveryMode));
+
   // Dynamically derive categories from fetched data to ensure all kitchens are shown
   const dynamicCategories = Array.from(new Set(
-    homeFoods.flatMap(r => [
+    modeFilteredHomeFoods.flatMap(r => [
       r.cuisine,
       ...(r.categories || [])
     ].filter(Boolean))
@@ -75,7 +81,7 @@ export default function HomeFoodPage() {
   const homeFoodsByCategory: { [category: string]: Restaurant[] } = {};
 
   dynamicCategories.forEach(category => {
-    const filtered = homeFoods.filter(restaurant =>
+    const filtered = modeFilteredHomeFoods.filter(restaurant =>
       restaurant.categories?.some(cat => cat.toLowerCase() === category.toLowerCase()) ||
       restaurant.cuisine?.toLowerCase() === category.toLowerCase()
     );

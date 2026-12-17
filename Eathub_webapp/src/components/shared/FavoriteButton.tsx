@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Heart } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { toggleFavorite, getFavoriteIds } from '@/services/api';
+import { getValidToken, toggleFavorite } from '@/services/api';
 import { useToast } from '@/hooks/use-toast';
 
 import { useFavorites } from '@/context/FavoritesProvider';
@@ -16,6 +17,7 @@ interface FavoriteButtonProps {
 }
 
 export function FavoriteButton({ targetId, targetType, className, size = 20 }: FavoriteButtonProps) {
+  const router = useRouter();
   const { isFavorite: isFavoriteGlobal, refreshFavorites } = useFavorites();
   const [isFavorite, setIsFavorite] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -29,12 +31,16 @@ export function FavoriteButton({ targetId, targetType, className, size = 20 }: F
     e.preventDefault();
     e.stopPropagation();
 
-    if (!localStorage.getItem('token')) {
+    const hadStaleToken = Boolean(localStorage.getItem('token'));
+    if (!getValidToken()) {
       toast({
-        title: "Authentication Required",
-        description: "Please login to add favorites",
+        title: hadStaleToken ? "Session Expired" : "Authentication Required",
+        description: hadStaleToken
+          ? "Your session has expired. Please sign in again to add favorites."
+          : "Please login to add favorites.",
         variant: "destructive",
       });
+      router.push('/login');
       return;
     }
 
@@ -49,10 +55,19 @@ export function FavoriteButton({ targetId, targetType, className, size = 20 }: F
           ? "This item has been saved to your favorites list." 
           : "This item has been removed from your favorites list.",
       });
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.status === 401) {
+        toast({
+          title: "Session Expired",
+          description: err.message || "Your session has expired. Please sign in again.",
+          variant: "destructive",
+        });
+        router.push('/login');
+        return;
+      }
       toast({
         title: "Error",
-        description: "Failed to update favorites. Please try again.",
+        description: err?.message || "Failed to update favorites. Please try again.",
         variant: "destructive",
       });
     } finally {

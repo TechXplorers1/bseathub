@@ -8,6 +8,7 @@ import type { NearbyProvider } from './NearbyMapView';
 interface LeafletMapProps {
   userLat: number;
   userLng: number;
+  radiusKm?: number;
   providers: NearbyProvider[];
   selectedProvider: NearbyProvider | null;
   hoveredId: string | null;
@@ -17,6 +18,7 @@ interface LeafletMapProps {
 export default function LeafletMap({
   userLat,
   userLng,
+  radiusKm = 10,
   providers,
   selectedProvider,
   hoveredId,
@@ -26,6 +28,7 @@ export default function LeafletMap({
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
   const userMarkerRef = useRef<L.Marker | null>(null);
+  const circleRef = useRef<L.Circle | null>(null);
 
   const getMarkerColor = (type: string) => {
     if (type === 'chef') return '#7c3aed';
@@ -83,8 +86,29 @@ export default function LeafletMap({
   useEffect(() => {
     if (!mapRef.current || !userMarkerRef.current) return;
     userMarkerRef.current.setLatLng([userLat, userLng]);
-    mapRef.current.flyTo([userLat, userLng], mapRef.current.getZoom());
   }, [userLat, userLng]);
+
+  // Update radius indicator circle and map zoom
+  useEffect(() => {
+    if (!mapRef.current) return;
+    if (circleRef.current) {
+      circleRef.current.remove();
+      circleRef.current = null;
+    }
+    if (radiusKm && userLat && userLng) {
+      circleRef.current = L.circle([userLat, userLng], {
+        radius: radiusKm * 1000,
+        color: '#f97316',
+        fillColor: '#f97316',
+        fillOpacity: 0.05,
+        weight: 1.5,
+        dashArray: '5, 5',
+      }).addTo(mapRef.current);
+
+      const targetZoom = radiusKm <= 5 ? 13 : radiusKm <= 10 ? 12 : radiusKm <= 20 ? 11 : 10;
+      mapRef.current.flyTo([userLat, userLng], targetZoom, { duration: 0.8 });
+    }
+  }, [userLat, userLng, radiusKm]);
 
   // Update provider markers
   useEffect(() => {

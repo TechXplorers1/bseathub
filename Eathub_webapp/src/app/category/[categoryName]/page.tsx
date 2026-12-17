@@ -8,6 +8,7 @@ import { MenuItemDialog } from "@/components/restaurant/MenuItemDialog";
 import { Button } from "@/components/ui/button";
 import { Loader2, UtensilsCrossed, ChefHat, Store, Sparkles, ChevronDown, ChevronUp } from "lucide-react";
 import { useRestaurants } from "@/context/RestaurantProvider";
+import { filterOutOwnProviders } from "@/lib/self-filter";
 
 type CategoryPageProps = {
   params: Promise<{ categoryName: string }>;
@@ -36,7 +37,7 @@ export default function CategoryPage({ params }: CategoryPageProps) {
     async function fetchProviders() {
       try {
         setLoading(true);
-        const apiUrl = `http://localhost:8081/api/v1/discovery/category/${encodeURIComponent(categoryName)}`;
+        const apiUrl = `http://localhost:8085/api/v1/discovery/category/${encodeURIComponent(categoryName)}`;
         const response = await fetch(apiUrl, { signal: abortController.signal });
 
         if (!response.ok) throw new Error(`Failed to fetch discovery results`);
@@ -100,9 +101,9 @@ export default function CategoryPage({ params }: CategoryPageProps) {
           });
         }
 
-        setRestaurants(fetchedRestaurants);
-        setHomeFoods(fetchedHomeFoods);
-        setChefs(fetchedChefs);
+        setRestaurants(filterOutOwnProviders(fetchedRestaurants));
+        setHomeFoods(filterOutOwnProviders(fetchedHomeFoods));
+        setChefs(filterOutOwnProviders(fetchedChefs));
         setItems(fetchedItems);
 
       } catch (error: any) {

@@ -116,6 +116,12 @@ public class HomeFoodService {
         if (dto.getLatitude() != null) addr.setLatitude(dto.getLatitude());
         if (dto.getLongitude() != null) addr.setLongitude(dto.getLongitude());
 
+        if (addr.getLatitude() == null || addr.getLongitude() == null) {
+            double[] coords = DataMigrationService.resolveCityCoordinates(addr.getCity(), p.getId() != null ? p.getId().hashCode() : 0);
+            addr.setLatitude(coords[0]);
+            addr.setLongitude(coords[1]);
+        }
+
         addressRepository.save(addr);
         p.setAddress(addr);
         return mapToDTO(repository.save(p));

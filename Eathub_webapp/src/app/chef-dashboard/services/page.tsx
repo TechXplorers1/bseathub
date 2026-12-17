@@ -102,6 +102,18 @@ export default function ServicesPage() {
       setIsAddDialogOpen(false);
       setEditingService(null);
 
+      // Duplicate check
+      const isDuplicate = services.some(s => 
+        s.name.toLowerCase() === formData.name.toLowerCase() && 
+        (!editingService || s.id !== editingService.id)
+      );
+
+      if (isDuplicate) {
+        toast({ title: "Service already exists", description: "You already have a service with this name.", variant: "destructive" });
+        setIsSaving(false);
+        return;
+      }
+
       if (editingService) {
         const updated = await updateChefService(editingService.id, formData);
         setServices(prev => prev.map(s => s.id === updated.id ? updated : s));
@@ -354,11 +366,21 @@ export default function ServicesPage() {
 
       <AddServiceDialog
         isOpen={isAddDialogOpen}
-        onClose={() => setIsAddDialogOpen(false)}
+        onClose={() => {
+          setIsAddDialogOpen(false);
+          setEditingService(null);
+        }}
         onSave={handleSaveService}
         initialData={editingService}
         isLoading={isSaving}
         mode={formMode}
+        existingCategories={Array.from(
+          new Set(
+            services
+              .map((s) => s.category)
+              .filter((c): c is string => Boolean(c && c.trim() && c.trim() !== 'Service'))
+          )
+        )}
       />
     </div>
   );

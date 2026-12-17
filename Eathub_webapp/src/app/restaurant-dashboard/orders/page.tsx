@@ -228,6 +228,7 @@ export default function OrdersPage() {
                                         <TableRow className="hover:bg-transparent border-border/50">
                                             <TableHead className="py-4 font-black">ID & Date</TableHead>
                                             <TableHead className="py-4 font-black">Customer Details</TableHead>
+                                            <TableHead className="py-4 font-black">Items</TableHead>
                                             <TableHead className="py-4 font-black">Status</TableHead>
                                             <TableHead className="py-4 font-black text-right">Earning</TableHead>
                                             <TableHead className="py-4 font-black text-right">Actions</TableHead>
@@ -244,6 +245,16 @@ export default function OrdersPage() {
                                                     <div className="font-bold">{order.customerName || 'Customer'}</div>
                                                     <div className="text-xs text-muted-foreground font-medium truncate max-w-[150px]">
                                                         {order.deliveryAddress}
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell>
+                                                    <div className="flex flex-col gap-1 max-w-[200px]">
+                                                        {order.items?.map((item, idx) => (
+                                                            <div key={idx} className="text-xs font-bold text-slate-700 truncate">
+                                                                <span className="text-primary font-black mr-1">{item.quantity}x</span> 
+                                                                {item.itemName}
+                                                            </div>
+                                                        ))}
                                                     </div>
                                                 </TableCell>
                                                 <TableCell>

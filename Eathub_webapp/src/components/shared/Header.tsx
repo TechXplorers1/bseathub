@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,8 +24,6 @@ import {
   Menu
 } from 'lucide-react';
 
-import { Cart } from './Cart';
-import { Notifications } from './Notifications';
 import { useCart } from '@/context/CartProvider';
 import { useLocation } from '@/context/LocationProvider';
 import { useHeader } from '@/context/HeaderProvider';
@@ -45,8 +44,12 @@ import {
 } from '../ui/dropdown-menu';
 
 import { useRestaurants } from '@/context/RestaurantProvider';
+import { clearAuthSession, getValidToken, searchDiscoveryCatalog } from '@/services/api';
 import type { Chef } from '@/lib/types';
-import { AuthSuggestionDialog } from './AuthSuggestionDialog';
+
+const Cart = dynamic(() => import('./Cart').then((m) => m.Cart), { ssr: false });
+const Notifications = dynamic(() => import('./Notifications').then((m) => m.Notifications), { ssr: false });
+const AuthSuggestionDialog = dynamic(() => import('./AuthSuggestionDialog').then((m) => m.AuthSuggestionDialog), { ssr: false });
 
 interface HeaderProps {
   className?: string;
@@ -64,6 +67,7 @@ export function Header({ className, style }: HeaderProps) {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isCartOpen, setIsCartOpen] = useState(false);
   const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
   const isMdUp = windowWidth >= 768;
 
@@ -89,62 +93,57 @@ export function Header({ className, style }: HeaderProps) {
 
   useEffect(() => {
     const loadAuth = () => {
+      const token = getValidToken();
       const email = localStorage.getItem('userEmail');
       const name = localStorage.getItem('userName');
       const role = localStorage.getItem('userRole');
-      const token = localStorage.getItem('token');
       const avatarUrl = localStorage.getItem('userAvatar');
 
       setAuth({ email, name, role, token, avatarUrl });
       setIsLoading(false);
+
+      const syncProviderHeader = (data: any, includeChefData = false) => {
+        if (!data) return;
+        if (includeChefData) setChefData(data);
+        const providerName = data.name || data.brandName;
+        const picUrl = data.avatarUrl || data.imageId;
+        if (providerName || picUrl) {
+          setAuth(prev => ({
+            ...prev,
+            name: providerName || prev.name,
+            avatarUrl: picUrl || prev.avatarUrl,
+          }));
+          try {
+            if (providerName) localStorage.setItem('userName', providerName);
+            if (picUrl) localStorage.setItem('userAvatar', picUrl);
+          } catch (e) {
+            console.warn("Avatar too large for storage");
+          }
+        }
+      };
+
       if (role === 'CHEF') {
         const chefId = localStorage.getItem('chefId');
         if (chefId) {
-          fetch(`http://localhost:8081/api/v1/chefs/${chefId}`)
-            .then(res => res.json())
-            .then(data => {
-              setChefData(data);
-              const picUrl = data.avatarUrl || data.imageId;
-              if (picUrl) {
-                setAuth(prev => ({ ...prev, avatarUrl: picUrl, name: data.name || prev.name }));
-                localStorage.setItem('userAvatar', picUrl);
-                if (data.name) localStorage.setItem('userName', data.name);
-              }
-            })
+          fetch(`http://localhost:8085/api/v1/chefs/${chefId}`)
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => syncProviderHeader(data, true))
             .catch(err => console.error("Header fetch chef error:", err));
         }
       } else if (role === 'HOMEFOOD') {
-        const providerId = localStorage.getItem('providerId') || localStorage.getItem('homeFoodId');
+        const providerId = localStorage.getItem('homeFoodId') || localStorage.getItem('providerId');
         if (providerId) {
-          fetch(`http://localhost:8081/api/v1/home-food/${providerId}`)
-            .then(res => res.json())
-            .then(data => {
-              setChefData(data);
-              const picUrl = data.avatarUrl || data.imageId;
-              if (picUrl) {
-                setAuth(prev => ({ ...prev, avatarUrl: picUrl, name: data.name || data.brandName || prev.name }));
-                localStorage.setItem('userAvatar', picUrl);
-                if (data.name || data.brandName) localStorage.setItem('userName', data.name || data.brandName);
-              }
-            })
+          fetch(`http://localhost:8085/api/v1/home-food/${providerId}`)
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => syncProviderHeader(data, true))
             .catch(err => console.error("Header fetch homefood error:", err));
         }
       } else if (role === 'RESTAURANT') {
         const restaurantId = localStorage.getItem('restaurantId');
         if (restaurantId) {
-          fetch(`http://localhost:8081/api/v1/restaurants/id/${restaurantId}`)
-            .then(res => res.json())
-            .then(data => {
-              const picUrl = data.avatarUrl || data.imageId;
-              if (picUrl) {
-                const businessName = data.name || data.brandName;
-                setAuth(prev => ({ ...prev, avatarUrl: picUrl, name: businessName || prev.name }));
-                try {
-                  localStorage.setItem('userAvatar', picUrl);
-                  if (businessName) localStorage.setItem('userName', businessName);
-                } catch (e) { console.warn("Avatar too large for storage"); }
-              }
-            })
+          fetch(`http://localhost:8085/api/v1/restaurants/id/${restaurantId}`)
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => syncProviderHeader(data, false))
             .catch(err => console.error("Header fetch restaurant error:", err));
         }
       } else {
@@ -152,11 +151,20 @@ export function Header({ className, style }: HeaderProps) {
       }
 
       if (token && !avatarUrl) {
-        fetch('http://localhost:8081/api/v1/users/profile', {
+        fetch('http://localhost:8085/api/v1/users/profile', {
           headers: { 'Authorization': `Bearer ${token}` }
         })
-          .then(res => res.json())
+          .then(res => {
+            if (res.status === 401) {
+              clearAuthSession();
+              setAuth({ email: null, name: null, role: null, token: null, avatarUrl: null });
+              return null;
+            }
+            if (!res.ok) return null;
+            return res.json();
+          })
           .then(data => {
+            if (!data) return;
             const picUrl = data.avatarUrl || data.imageId;
             if (picUrl) {
               try {
@@ -213,6 +221,26 @@ export function Header({ className, style }: HeaderProps) {
   };
 
   const { restaurants: allRestaurantsData, homeFoods: allHomeFoodsData, chefs } = useRestaurants();
+  const [remoteSearchItems, setRemoteSearchItems] = useState<any[]>([]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    const isDashboard = pathname.includes('-dashboard') || (pathname.startsWith('/dashboard') && !pathname.includes('-dashboard'));
+    const isProviderPage = pathname.startsWith('/restaurant/') || pathname.startsWith('/home-food/');
+
+    if (!isSearchFocused || trimmed.length < 2 || isDashboard || (isProviderPage && localItems && localItems.length > 0)) {
+      setRemoteSearchItems([]);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      searchDiscoveryCatalog(trimmed)
+        .then((res) => setRemoteSearchItems(Array.isArray(res?.items) ? res.items : []))
+        .catch(() => setRemoteSearchItems([]));
+    }, 220);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, isSearchFocused, pathname, localItems]);
 
   // --- Context-Aware Unified Search Logic ---
   const searchResults = useMemo(() => {
@@ -230,6 +258,13 @@ export function Header({ className, style }: HeaderProps) {
 
     if (isProviderPage && localItems && localItems.length > 0) {
       items = localItems;
+    } else if (remoteSearchItems.length > 0) {
+      items = remoteSearchItems.map((item: any) => ({
+        ...item,
+        vendorName: item.providerName,
+        vendorSlug: item.providerSlug,
+        vendorType: item.providerType,
+      }));
     } else {
       items = vendors.flatMap(v =>
         v.menu?.flatMap((cat: any) =>
@@ -275,18 +310,16 @@ export function Header({ className, style }: HeaderProps) {
     const foundCategories: any[] = [];
     if (!isProviderPage) {
       const categoriesSet = new Set<string>();
-      [...allRestaurantsData, ...allHomeFoodsData].forEach(v => {
-        v.menu?.forEach((cat: any) => {
-          if (cat.title?.toLowerCase().includes(query) && !categoriesSet.has(cat.title.toLowerCase())) {
-            categoriesSet.add(cat.title.toLowerCase());
-            foundCategories.push({ title: cat.title, type: v.type, vendorSlug: v.slug });
-          }
-        });
+      remoteSearchItems.forEach((item: any) => {
+        if (item.category && item.category.toLowerCase().includes(query) && !categoriesSet.has(item.category.toLowerCase())) {
+          categoriesSet.add(item.category.toLowerCase());
+          foundCategories.push({ title: item.category, type: item.providerType || 'restaurant', vendorSlug: item.providerSlug });
+        }
       });
     }
 
     return { vendors: foundVendors, items: foundItems, chefs: foundChefs, categories: foundCategories };
-  }, [searchQuery, chefs, allRestaurantsData, allHomeFoodsData, pathname, localItems]);
+  }, [searchQuery, chefs, allRestaurantsData, allHomeFoodsData, pathname, localItems, remoteSearchItems]);
 
   const isLoggedIn = !!auth.token;
   const hasNotifications = unreadCount > 0;
@@ -469,11 +502,11 @@ export function Header({ className, style }: HeaderProps) {
               </Button>
             </SheetTrigger>
             <SheetContent className="p-0">
-              <Notifications onClose={() => setIsNotificationsOpen(false)} />
+              {isNotificationsOpen && <Notifications onClose={() => setIsNotificationsOpen(false)} />}
             </SheetContent>
           </Sheet>
 
-          <Sheet>
+          <Sheet open={isCartOpen} onOpenChange={setIsCartOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="relative rounded-full h-9 w-9 sm:h-12 sm:w-12">
                 <ShoppingCart className="h-5 w-5 sm:h-6 sm:w-6" />
@@ -481,7 +514,7 @@ export function Header({ className, style }: HeaderProps) {
               </Button>
             </SheetTrigger>
             <SheetContent className="p-0 sm:max-w-lg w-[90vw] md:w-[500px]">
-              <Cart />
+              {isCartOpen && <Cart />}
             </SheetContent>
           </Sheet>
 

@@ -37,6 +37,16 @@ import {
 } from '@/components/ui/select';
 
 import { useToast } from '@/hooks/use-toast';
+import { CategorySelectField } from '@/components/dashboard/CategorySelectField';
+
+const HOME_FOOD_CATEGORIES = [
+  "Breakfast",
+  "Lunch",
+  "Dinner",
+  "Biryani",
+  "Snacks",
+  "Dessert",
+];
 
 const MAX_FILE_SIZE = 500000;
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
@@ -47,7 +57,7 @@ const dishSchema = z.object({
   name: z.string().min(3),
   description: z.string().min(10),
   price: z.coerce.number().min(0.01),
-  category: z.string().min(1, "Category required"),
+  category: z.string().trim().min(1, "Category required"),
   status: z.enum(['Available', 'Out of Stock', 'Sold Out']),
   isSpecial: z.boolean().default(false),
   image: z.any()
@@ -61,11 +71,21 @@ const dishSchema = z.object({
 
 type DishFormValues = z.infer<typeof dishSchema>;
 
+const EMPTY_DISH_VALUES = {
+  name: '',
+  description: '',
+  category: '',
+  price: 0,
+  status: 'Available' as const,
+  isSpecial: false,
+};
+
 interface AddDishDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onAddDish: (data: any) => void;
   initialData?: any;
+  existingCategories?: string[];
 }
 
 /* ================= COMPONENT ================= */
@@ -75,9 +95,11 @@ export function AddDishDialog({
   onClose,
   onAddDish,
   initialData,
+  existingCategories = [],
 }: AddDishDialogProps) {
 
   const { toast } = useToast();
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const form = useForm<DishFormValues>({
     resolver: zodResolver(dishSchema.extend({
@@ -85,14 +107,7 @@ export function AddDishDialog({
         .refine((files) => initialData || (files && files.length > 0), "Image is required.")
         .optional(),
     })),
-    defaultValues: {
-      name: '',
-      description: '',
-      category: '',
-      price: 0,
-      status: 'Available',
-      isSpecial: false,
-    },
+    defaultValues: EMPTY_DISH_VALUES,
   });
 
   const [imagePreview, setImagePreview] = React.useState<string | null>(null);
@@ -108,16 +123,12 @@ export function AddDishDialog({
         isSpecial: initialData.isSpecial || false,
       });
       setImagePreview(initialData.imageUrl || null);
-    } else if (!initialData && isOpen) {
-      form.reset({
-        name: '',
-        description: '',
-        category: '',
-        price: 0,
-        status: 'Available',
-        isSpecial: false,
-      });
+    } else {
+      form.reset(EMPTY_DISH_VALUES);
       setImagePreview(null);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
   }, [initialData, isOpen, form]);
 
@@ -130,8 +141,11 @@ export function AddDishDialog({
       imageUrl: imagePreview || "",
     } as any);
 
-    form.reset();
+    form.reset(EMPTY_DISH_VALUES);
     setImagePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
     onClose();
   };
 
@@ -183,6 +197,7 @@ export function AddDishDialog({
                       <FormLabel className="text-sm font-semibold">Dish Image {initialData && "(Optional)"}</FormLabel>
                       <FormControl>
                         <Input
+                          ref={fileInputRef}
                           type="file"
                           accept="image/*"
                           className="cursor-pointer hover:bg-accent/50 transition-colors"
@@ -243,28 +258,16 @@ export function AddDishDialog({
                   control={form.control}
                   name="category"
                   render={({ field }) => (
-                    <FormItem>
-                      <FormLabel className="text-sm font-semibold">Category</FormLabel>
-
-                      <Select onValueChange={field.onChange} value={field.value}>
-                        <FormControl>
-                          <SelectTrigger className="focus-visible:ring-primary/50">
-                            <SelectValue placeholder="Select category" />
-                          </SelectTrigger>
-                        </FormControl>
-
-                        <SelectContent>
-                          <SelectItem value="Breakfast">Breakfast</SelectItem>
-                          <SelectItem value="Lunch">Lunch</SelectItem>
-                          <SelectItem value="Dinner">Dinner</SelectItem>
-                          <SelectItem value="Biryani">Biryani</SelectItem>
-                          <SelectItem value="Snacks">Snacks</SelectItem>
-                          <SelectItem value="Dessert">Dessert</SelectItem>
-                        </SelectContent>
-                      </Select>
-
-                      <FormMessage />
-                    </FormItem>
+                    <CategorySelectField
+                      value={field.value}
+                      onChange={field.onChange}
+                      categories={HOME_FOOD_CATEGORIES}
+                      existingCategories={existingCategories}
+                      isOpen={isOpen}
+                      labelClassName="text-sm font-semibold"
+                      triggerClassName="focus-visible:ring-primary/50"
+                      inputClassName="focus-visible:ring-primary/50"
+                    />
                   )}
                 />
 

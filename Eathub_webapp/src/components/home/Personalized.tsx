@@ -1,14 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { personalizedMealRecommendations } from '@/ai/flows/personalized-meal-recommendations';
 import { RestaurantCard } from './RestaurantCard';
 import { Restaurant } from '@/lib/types';
 import { buttonVariants } from '../ui/button';
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { useLocation } from '@/context/LocationProvider';
 import { useDeliveryMode } from '@/context/DeliveryModeProvider';
 import { useRatingFilter } from '@/context/RatingFilterProvider';
 import { useRestaurants } from '@/context/RestaurantProvider';
@@ -19,101 +17,47 @@ export function Personalized() {
   const [recommendations, setRecommendations] = useState<Restaurant[]>([]);
   const [loading, setLoading] = useState(true);
   const { restaurants, homeFoods, allItems, loading: vendorsLoading } = useRestaurants();
-  const { location } = useLocation();
   const { deliveryMode } = useDeliveryMode();
   const { ratingFilter } = useRatingFilter();
 
   useEffect(() => {
     if (vendorsLoading) return;
 
-    async function getRecommendations() {
-      try {
-        setLoading(true);
-        // Mock user data for demonstration
-        const mockInput = {
-          userId: 'user-123',
-          orderHistory: JSON.stringify([
-            {
-              orderId: 'order-1',
-              restaurant: 'The Golden Spoon',
-              items: ['Spaghetti Carbonara'],
-              date: '2024-07-20',
-            },
-            {
-              orderId: 'order-2',
-              restaurant: 'Sushi Palace',
-              items: ['California Roll', 'Spicy Tuna Roll'],
-              date: '2024-07-18',
-            },
-          ]),
-          preferences: JSON.stringify({
-            dietary: ['none'],
-            likes: ['Italian', 'Japanese', 'Homemade'],
-            dislikes: ['spicy'],
-          }),
-        };
+    const topRestaurants = [...restaurants]
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+      .slice(0, 6);
+    const topHomeFoods = [...homeFoods]
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+      .slice(0, 2);
 
-        const result = await personalizedMealRecommendations(mockInput);
-
-        // This is a simplified logic. In a real app, you'd match meal names to restaurants.
-        // Here we just find restaurants whose cuisine matches the recommendations.
-        let recommendedItems = allItems.filter((restaurant) =>
-          result.recommendations.some(recommendation =>
-            restaurant.name.toLowerCase().includes(recommendation.toLowerCase()) ||
-            restaurant.cuisine.toLowerCase().includes(recommendation.toLowerCase()) ||
-            (restaurant.categories || []).some(cat => cat.toLowerCase().includes(recommendation.toLowerCase()))
-          )
-        );
-
-        // Ensure a mix of home food and restaurants
-        const hasHomeFood = recommendedItems.some(item => item.type === 'home-food');
-        const hasRestaurant = recommendedItems.some(item => item.type === 'restaurant');
-
-        // If not enough recommendations, fill with popular items, ensuring a mix
-        if (recommendedItems.length < INITIAL_VISIBLE_COUNT) {
-          const needed = INITIAL_VISIBLE_COUNT - recommendedItems.length;
-
-          let fillItems: Restaurant[] = [];
-          if (!hasHomeFood) {
-            const homeFoodToAdd = homeFoods
-              .filter(hf => !recommendedItems.find(r => r.id === hf.id))
-              .slice(0, 2);
-            fillItems.push(...homeFoodToAdd);
-          }
-
-          const popular = allItems
-            .sort((a, b) => (b.rating || 0) - (a.rating || 0))
-            .filter(p => !recommendedItems.find(r => r.id === p.id) && !fillItems.find(f => f.id === p.id))
-            .slice(0, Math.max(0, needed - fillItems.length));
-
-          fillItems.push(...popular);
-          recommendedItems.push(...fillItems);
-        }
-
-        // Shuffle to make it look more organic
-        recommendedItems.sort(() => Math.random() - 0.5);
-
-        setRecommendations(recommendedItems);
-
-      } catch (error) {
-        console.error('Failed to get personalized recommendations:', error);
-        // Fallback to popular restaurants on error
-        const mixedItems = [
-          ...restaurants.sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 4),
-          ...homeFoods.sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 4)
-        ].sort(() => Math.random() - 0.5);
-
-        setRecommendations(mixedItems);
-      } finally {
-        setLoading(false);
+    const combined = [...topRestaurants, ...topHomeFoods];
+    const seen = new Set(combined.map((c) => c.id));
+    for (const item of allItems) {
+      if (combined.length >= INITIAL_VISIBLE_COUNT) break;
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        combined.push(item);
       }
     }
 
-    getRecommendations();
+    setRecommendations(combined);
+    setLoading(false);
   }, [vendorsLoading, allItems, restaurants, homeFoods]);
 
   const filteredRestaurants = recommendations.filter(restaurant => {
-    const deliveryModeMatch = deliveryMode === 'all' || (restaurant.services || []).includes(deliveryMode);
+    let services = restaurant.services;
+    if (!services || services.length === 0) {
+      const da = (restaurant as any).deliveryAvailability?.toLowerCase();
+      if (da) {
+        const list: ('delivery' | 'pickup')[] = [];
+        if (da.includes('pickup') || da === 'both') list.push('pickup');
+        if (da.includes('delivery') || da === 'both' || da === 'available') list.push('delivery');
+        services = list.length > 0 ? list : ['delivery', 'pickup'];
+      } else {
+        services = ['delivery', 'pickup'];
+      }
+    }
+    const deliveryModeMatch = deliveryMode === 'all' || services.includes(deliveryMode);
     const ratingMatch = ratingFilter === 0 || (restaurant.rating || 0) >= ratingFilter;
     return deliveryModeMatch && ratingMatch;
   });

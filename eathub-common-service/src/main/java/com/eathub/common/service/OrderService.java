@@ -78,8 +78,10 @@ public class OrderService {
         }
 
         User owner = null;
-        if (order.getRestaurant() != null) owner = order.getRestaurant().getOwner();
-        else if (order.getHomeFoodProvider() != null) owner = order.getHomeFoodProvider().getOwner();
+        if (order.getRestaurant() != null)
+            owner = order.getRestaurant().getOwner();
+        else if (order.getHomeFoodProvider() != null)
+            owner = order.getHomeFoodProvider().getOwner();
 
         if (owner != null && owner.getId().equals(customer.getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Providers cannot order their own items.");
@@ -129,7 +131,8 @@ public class OrderService {
                 data.put("action", "NEW_ORDER");
                 data.put("address", savedOrder.getDeliveryAddress());
 
-                Notification n = notificationHistoryService.saveNotification(owner.getId(), title, body, "ORDER", savedOrder.getId());
+                Notification n = notificationHistoryService.saveNotification(owner.getId(), title, body, "ORDER",
+                        savedOrder.getId());
                 if (n != null) {
                     data.put("id", n.getId());
                     data.put("type", "ORDER");
@@ -205,7 +208,7 @@ public class OrderService {
         return new ArrayList<>();
     }
 
-    // ─── Status Update ────────────────────────────────────────────────────────
+    // ─── Status Update ───
 
     @Transactional
     public OrderResponse updateOrderStatus(String orderId, String status) {
@@ -239,7 +242,8 @@ public class OrderService {
                 switch (status) {
                     case "Provider Confirmed":
                         title = "Order Confirmed by Provider! ✨";
-                        body = "Chef confirmed your order from " + toResponse(updatedOrder).getSourceName() + ". Please complete payment to start cooking!";
+                        body = "Chef confirmed your order from " + toResponse(updatedOrder).getSourceName()
+                                + ". Please complete payment to start cooking!";
                         data.put("action", "ORDER_CONFIRMED");
                         break;
                     case "Preparing":
@@ -265,7 +269,8 @@ public class OrderService {
                 }
 
                 if (!title.isEmpty()) {
-                    Notification n = notificationHistoryService.saveNotification(updatedOrder.getCustomer().getId(), title, body, "ORDER", updatedOrder.getId());
+                    Notification n = notificationHistoryService.saveNotification(updatedOrder.getCustomer().getId(),
+                            title, body, "ORDER", updatedOrder.getId());
                     if (n != null) {
                         data.put("id", n.getId());
                         data.put("type", "ORDER");
@@ -325,7 +330,8 @@ public class OrderService {
                 data.put("orderId", savedOrder.getId());
                 data.put("status", "Cancelled");
 
-                Notification n = notificationHistoryService.saveNotification(notifyUser.getId(), title, body, "ORDER", savedOrder.getId());
+                Notification n = notificationHistoryService.saveNotification(notifyUser.getId(), title, body, "ORDER",
+                        savedOrder.getId());
                 if (n != null) {
                     data.put("id", n.getId());
                     data.put("type", "ORDER");
@@ -364,12 +370,13 @@ public class OrderService {
                             String title = "New Paid Order! 💰";
                             String body = "An order of $" + order.getTotalAmount()
                                     + " was just paid. Please start preparation!";
-                            
+
                             java.util.Map<String, String> data = new java.util.HashMap<>();
                             data.put("orderId", order.getId());
                             data.put("action", "PAYMENT_DONE");
 
-                            Notification n = notificationHistoryService.saveNotification(owner.getId(), title, body, "ORDER", order.getId());
+                            Notification n = notificationHistoryService.saveNotification(owner.getId(), title, body,
+                                    "ORDER", order.getId());
                             if (n != null) {
                                 data.put("id", n.getId());
                                 data.put("type", "ORDER");

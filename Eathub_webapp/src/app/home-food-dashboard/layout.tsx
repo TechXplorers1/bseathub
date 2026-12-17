@@ -34,7 +34,7 @@ const navItems = [
 
 const accountItems = [
   { href: "/home-food-dashboard/settings", icon: Settings, label: "Settings" },
-  { href: "#", icon: LifeBuoy, label: "Support" },
+  { href: "/home-food-dashboard/support", icon: LifeBuoy, label: "Support" },
 ];
 
 export default function HomeFoodDashboardLayout({
@@ -86,6 +86,7 @@ export default function HomeFoodDashboardLayout({
     fetchOrdersCount();
 
     const interval = setInterval(fetchOrdersCount, 30000);
+    window.addEventListener('home-food-profile-updated', loadProfile);
 
     setHeaderPath('/home-food-dashboard');
 
@@ -93,6 +94,7 @@ export default function HomeFoodDashboardLayout({
       setHeaderTitle(null);
       setHeaderPath(null);
       clearInterval(interval);
+      window.removeEventListener('home-food-profile-updated', loadProfile);
     };
   }, [setHeaderTitle, setHeaderPath]);
 

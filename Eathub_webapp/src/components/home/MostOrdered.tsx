@@ -1,12 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MenuItem as BaseMenuItem } from '@/lib/types';
 import { MenuItem } from '@/components/restaurant/MenuItem';
 import { MenuItemDialog } from '@/components/restaurant/MenuItemDialog';
 import { Separator } from '../ui/separator';
-import { useRestaurants } from '@/context/RestaurantProvider';
-import { isItemInStock } from '@/lib/stock-utils';
+import { fetchPopularDishes } from '@/services/api';
 
 type EnrichedMenuItem = BaseMenuItem & {
   restaurantName?: string;
@@ -15,32 +14,25 @@ type EnrichedMenuItem = BaseMenuItem & {
 };
 
 export function MostOrdered() {
-  const { allItems: vendors, loading: vendorsLoading } = useRestaurants();
+  const [mostOrderedItems, setMostOrderedItems] = useState<EnrichedMenuItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<EnrichedMenuItem | null>(null);
 
-  if (vendorsLoading) return null;
-
-  const allEnrichedItems = vendors.flatMap((restaurant) =>
-    (restaurant.menu || []).flatMap((category) =>
-      (category.items || [])
-        .filter((item) => isItemInStock(item))
-        .map((item) => ({
+  useEffect(() => {
+    fetchPopularDishes()
+      .then((items: any[]) => {
+        if (!Array.isArray(items)) return;
+        const mapped = items.slice(0, 9).map((item) => ({
           ...item,
-          type: restaurant.type,
-          restaurantName: restaurant.name,
-          rating: typeof (item as any).rating === 'number' ? (item as any).rating : restaurant.rating,
-          recipe: (item as any).recipe ?? item.description,
-        }))
-    )
-  );
+          type: item.providerType || 'restaurant',
+          restaurantName: item.providerName || 'Restaurant',
+          recipe: item.recipe ?? item.description,
+        }));
+        setMostOrderedItems(mapped);
+      })
+      .catch(() => {});
+  }, []);
 
-  const uniqueEnrichedItems = Array.from(
-    new Map(allEnrichedItems.map((item) => [item.id, item])).values()
-  );
-
-  const mostOrderedItems: EnrichedMenuItem[] = uniqueEnrichedItems
-    .sort(() => 0.5 - Math.random())
-    .slice(0, 9);
+  if (mostOrderedItems.length === 0) return null;
 
   const handleItemClick = (item: EnrichedMenuItem) => {
     setSelectedItem(item);

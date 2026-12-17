@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Clock, Star, Bike, ShoppingBag, ImageIcon, ChefHat, Utensils, MapPin } from 'lucide-react';
 import { getDisplayImage } from '@/lib/image-utils';
 import { FavoriteButton } from '@/components/shared/FavoriteButton';
+import { resolveServices } from '@/lib/delivery-utils';
 
 interface RestaurantCardProps {
   restaurant: Restaurant;
@@ -16,8 +17,9 @@ export function RestaurantCard({ restaurant }: RestaurantCardProps) {
     const displayImage = getDisplayImage(restaurant.coverImageId || restaurant.imageId, 'restaurant-1');
     const [imgError, setImgError] = useState(false);
     const isValidImage = displayImage && (displayImage.startsWith('/') || displayImage.startsWith('http') || displayImage.startsWith('data:')) && !imgError;
-    // Safe check for services array
-    const services = restaurant.services || [];
+    // Accurate services check based on businessModel, deliveryAvailability, or explicit services
+    const services = resolveServices(restaurant);
+
     const typePrefix = restaurant.type === 'home-food' ? 'home-food' : 'restaurant';
     const displayName = restaurant.name || (restaurant as any).brandName || 'Provider';
 

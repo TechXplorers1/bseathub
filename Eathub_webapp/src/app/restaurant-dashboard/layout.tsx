@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Home,
   ShoppingCart,
@@ -36,7 +37,7 @@ const navItems = [
 
 const accountItems = [
   { href: '/restaurant-dashboard/settings', icon: Settings, label: 'Settings' },
-  { href: '#', icon: LifeBuoy, label: 'Support' },
+  { href: '/restaurant-dashboard/support', icon: LifeBuoy, label: 'Support' },
   { href: '#', icon: LogOut, label: 'Logout' },
 ];
 
@@ -45,7 +46,14 @@ export default function RestaurantDashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const { setHeaderTitle, setHeaderPath } = useHeader();
+
+  const handleLogout = () => {
+    localStorage.clear();
+    window.dispatchEvent(new Event('auth-change'));
+    router.push('/login');
+  };
   const [restaurantName, setRestaurantName] = useState('The Golden Spoon');
   const [newOrdersCount, setNewOrdersCount] = useState<number>(0);
 
@@ -122,16 +130,28 @@ export default function RestaurantDashboardLayout({
           <Separator className="my-4" />
 
           <nav className="grid items-start px-4 text-sm font-medium">
-            {accountItems.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-              >
-                <item.icon className="h-4 w-4" />
-                {item.label}
-              </Link>
-            ))}
+            {accountItems.map((item) =>
+              item.label === 'Logout' ? (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-muted-foreground transition-all hover:text-primary"
+                >
+                  <item.icon className="h-4 w-4" />
+                  {item.label}
+                </button>
+              ) : (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
+                >
+                  <item.icon className="h-4 w-4" />
+                  {item.label}
+                </Link>
+              )
+            )}
           </nav>
         </div>
       </aside>
@@ -170,29 +190,45 @@ export default function RestaurantDashboardLayout({
         <Separator className="my-4" />
 
         <nav className="grid items-start px-4 text-sm font-medium">
-          {accountItems.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href}
-              onClick={toggleSidebar}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-            >
-              <item.icon className="h-4 w-4" />
-              {item.label}
-            </Link>
-          ))}
+          {accountItems.map((item) =>
+            item.label === 'Logout' ? (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => {
+                  toggleSidebar();
+                  handleLogout();
+                }}
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-muted-foreground transition-all hover:text-primary"
+              >
+                <item.icon className="h-4 w-4" />
+                {item.label}
+              </button>
+            ) : (
+              <Link
+                key={item.label}
+                href={item.href}
+                onClick={toggleSidebar}
+                className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
+              >
+                <item.icon className="h-4 w-4" />
+                {item.label}
+              </Link>
+            )
+          )}
         </nav>
       </aside>
 
       {/* ===== MAIN CONTENT (ONLY THIS SCROLLS) ===== */}
       <div className="flex-1">
         <main className="p-4 lg:p-6">
-          {/* Hamburger button only on mobile */}
+          {/* Dashboard Drawer Trigger on Mobile */}
           <button
             onClick={toggleSidebar}
-            className="md:hidden mb-3 inline-flex items-center gap-2 bg-orange-500 text-white px-3 py-2 rounded"
+            className="md:hidden mb-4 inline-flex items-center justify-center h-10 w-10 rounded-xl bg-orange-500 text-white shadow-md hover:bg-orange-600 active:scale-95 transition-all"
+            aria-label="Toggle Dashboard Menu"
           >
-            <Menu className="h-5 w-5" /> Menu
+            <Menu className="h-5 w-5" />
           </button>
 
           {children}

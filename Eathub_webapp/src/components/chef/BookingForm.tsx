@@ -5,9 +5,10 @@ import { z } from 'zod';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { format } from 'date-fns';
-import { Calendar as CalendarIcon, Globe } from 'lucide-react';
+import { Calendar as CalendarIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { PhoneNumberInput } from '@/components/ui/phone-number-input';
 import { Calendar } from '@/components/ui/calendar';
 import {
   Form,
@@ -39,13 +40,13 @@ import { Switch } from '@/components/ui/switch';
 import { useHeader } from '@/context/HeaderProvider';
 import type { MenuCategory } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
-import { isValidPhoneNumber } from 'libphonenumber-js';
+import { DEFAULT_COUNTRY_CODE, isValidMobileForCountry } from '@/lib/phone-utils';
 
 const bookingFormSchema = z.object({
   name: z.string().min(2, { message: 'Name must be at least 2 characters.' }),
   email: z.string().email({ message: 'Please enter a valid email.' }),
-  phone: z.string().min(10, { message: 'Please enter a valid phone number.' }),
-  countryCode: z.string().default('+91'),
+  phone: z.string().min(4, { message: 'Please enter a valid phone number.' }),
+  countryCode: z.string().default(DEFAULT_COUNTRY_CODE),
   eventDate: z.date({ required_error: 'An event date is required.' }),
   eventTime: z.string({ required_error: 'An event time is required.' }),
   eventType: z.string({ required_error: 'Please select an event type.' }),
@@ -90,15 +91,6 @@ export function BookingForm({
     return existingBookings.map(b => format(new Date(b.eventDate), 'yyyy-MM-dd'));
   }, [existingBookings]);
   
-  const countryCodes = [
-    { code: '+91', name: 'India', flag: '🇮🇳' },
-    { code: '+1', name: 'USA/Canada', flag: '🇺🇸' },
-    { code: '+44', name: 'UK', flag: '🇬🇧' },
-    { code: '+61', name: 'Australia', flag: '🇦🇺' },
-    { code: '+971', name: 'UAE', flag: '🇦🇪' },
-    { code: '+65', name: 'Singapore', flag: '🇸🇬' },
-  ];
-
   const getCustomerInfo = () => {
     if (typeof window === 'undefined') return { id: '', name: '', email: '' };
     return {
@@ -148,8 +140,7 @@ export function BookingForm({
       return;
     }
     
-    const fullNumber = `${data.countryCode}${data.phone}`;
-    if (!isValidPhoneNumber(fullNumber)) {
+    if (!isValidMobileForCountry(data.countryCode, data.phone)) {
       toast({
         variant: 'destructive',
         title: 'Invalid Mobile Number',
@@ -239,65 +230,26 @@ export function BookingForm({
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="md:col-span-1">
-                   <FormField
-                    control={form.control}
-                    name="countryCode"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Country Code</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger className="rounded-2xl h-14 border-muted/50 bg-white shadow-sm font-semibold hover:border-primary/50 px-5">
-                              <div className="flex items-center gap-2">
-                                <Globe className="h-4 w-4 opacity-40" />
-                                <SelectValue placeholder="Code" />
-                              </div>
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent className="rounded-2xl shadow-2xl p-1">
-                            {countryCodes.map(c => (
-                              <SelectItem key={c.code} value={c.code} className="rounded-xl py-3 px-4 font-semibold">
-                                <div className="flex items-center gap-3">
-                                  <span>{c.flag}</span>
-                                  <span>{c.code}</span>
-                                  <span className="text-[10px] opacity-40 font-bold">({c.name})</span>
-                                </div>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )}
-                  />
-                </div>
-                
-                <div className="md:col-span-1">
-                  <FormField
-                    control={form.control}
-                    name="phone"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Mobile Number</FormLabel>
-                        <FormControl>
-                          <Input 
-                            placeholder="Enter Number" 
-                            {...field} 
-                            onChange={(e) => {
-                              const numericValue = e.target.value.replace(/\D/g, '');
-                              field.onChange(numericValue);
-                            }}
-                            className="rounded-2xl h-14 border-muted/50 bg-white shadow-sm focus:ring-2 focus:ring-primary/20 transition-all text-base px-5" 
-                            inputMode="numeric"
-                          />
-                        </FormControl>
-                        <FormMessage className="text-xs font-bold" />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-              </div>
+              <FormField
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Mobile Number</FormLabel>
+                    <FormControl>
+                      <PhoneNumberInput
+                        countryCode={form.watch('countryCode') || DEFAULT_COUNTRY_CODE}
+                        onCountryCodeChange={(code) => form.setValue('countryCode', code)}
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        selectClassName="rounded-2xl h-14 border-muted/50 bg-white shadow-sm font-semibold hover:border-primary/50 px-3 text-sm w-[108px]"
+                        inputClassName="rounded-2xl h-14 border-muted/50 bg-white shadow-sm focus:ring-2 focus:ring-primary/20 transition-all text-base px-5"
+                      />
+                    </FormControl>
+                    <FormMessage className="text-xs font-bold" />
+                  </FormItem>
+                )}
+              />
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
                 <FormField

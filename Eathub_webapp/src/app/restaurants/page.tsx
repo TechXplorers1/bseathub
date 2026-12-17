@@ -5,11 +5,14 @@ import { RestaurantCard } from '@/components/home/RestaurantCard';
 import { fetchRestaurants } from '@/services/api';
 import type { Restaurant } from '@/lib/types';
 import { Loader2 } from 'lucide-react';
+import { useDeliveryMode } from '@/context/DeliveryModeProvider';
+import { resolveServices, matchesDeliveryMode } from '@/lib/delivery-utils';
 
 export default function RestaurantsPage() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { deliveryMode } = useDeliveryMode();
 
   useEffect(() => {
     const loadRestaurants = async () => {
@@ -21,6 +24,7 @@ export default function RestaurantsPage() {
           cuisine: item.cuisineType || item.cuisine || "Multi-cuisine",
           reviews: item.reviewsCount ?? item.reviews ?? 0,
           categories: item.restaurantType ? [item.restaurantType] : (item.categories || ["General"]),
+          services: resolveServices(item),
           type: 'restaurant' as const
         }));
         const currentUserId = typeof window !== 'undefined' ? localStorage.getItem('userId') : null;
@@ -58,9 +62,11 @@ export default function RestaurantsPage() {
     );
   }
 
+  const modeFilteredRestaurants = restaurants.filter(r => matchesDeliveryMode(r, deliveryMode));
+
   // Dynamically derive categories from fetched data to ensure all restaurants are shown
   const dynamicCategories = Array.from(new Set(
-    restaurants.flatMap(r => [
+    modeFilteredRestaurants.flatMap(r => [
       r.cuisine,
       ...(r.categories || [])
     ].filter(Boolean))
@@ -74,7 +80,7 @@ export default function RestaurantsPage() {
   const restaurantsByCategory: { [category: string]: Restaurant[] } = {};
 
   dynamicCategories.forEach(category => {
-    const filtered = restaurants.filter(restaurant =>
+    const filtered = modeFilteredRestaurants.filter(restaurant =>
       restaurant.categories?.some(cat => cat.toLowerCase() === category.toLowerCase()) ||
       restaurant.cuisine?.toLowerCase() === category.toLowerCase()
     );

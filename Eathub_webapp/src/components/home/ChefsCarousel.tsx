@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useRestaurants } from '@/context/RestaurantProvider';
 import { ChefCard, ChefCardSkeleton } from './ChefCard';
 import { Skeleton } from '../ui/skeleton';
@@ -7,6 +8,12 @@ import { ArrowRight } from 'lucide-react';
 import { buttonVariants } from '../ui/button';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import {
+  EMPTY_SELF_IDENTITY,
+  filterOutOwnProviders,
+  subscribeSelfIdentity,
+  type SelfIdentity,
+} from '@/lib/self-filter';
 
 interface ChefsCarouselProps {
   /** When provided, overrides the full chefs list */
@@ -17,6 +24,9 @@ interface ChefsCarouselProps {
 
 export function ChefsCarousel({ filteredChefs, isFiltered = false }: ChefsCarouselProps) {
   const { chefs, loading: providerLoading } = useRestaurants();
+  const [selfIdentity, setSelfIdentity] = useState<SelfIdentity>(EMPTY_SELF_IDENTITY);
+
+  useEffect(() => subscribeSelfIdentity(setSelfIdentity), []);
 
   if (providerLoading) {
     return (
@@ -31,8 +41,11 @@ export function ChefsCarousel({ filteredChefs, isFiltered = false }: ChefsCarous
     );
   }
 
-  // Use filteredChefs when provided, otherwise use full list
-  const displayChefs = filteredChefs !== undefined ? filteredChefs : chefs;
+  // Use filteredChefs when provided, otherwise use full list, always excluding logged-in owner's own chef profile
+  const displayChefs = filterOutOwnProviders(
+    filteredChefs !== undefined ? filteredChefs : chefs,
+    selfIdentity
+  );
 
   const title = isFiltered
     ? `Private Chefs Nearby (${displayChefs.length})`

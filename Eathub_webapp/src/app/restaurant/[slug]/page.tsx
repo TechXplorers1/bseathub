@@ -50,9 +50,27 @@ export default async function RestaurantPage({ params, searchParams }: PageProps
         city: chef.city,
       } as any;
     } else if (restRes.status === 'fulfilled' && restRes.value) {
-      restaurant = { ...restRes.value, type: 'restaurant' };
+      const val = restRes.value;
+      restaurant = {
+        ...val,
+        type: 'restaurant',
+        menu: val.menuCategories?.map((c: any) => ({
+          id: c.id,
+          title: c.title,
+          items: c.items || []
+        })) || val.menu || []
+      };
     } else if (hfRes.status === 'fulfilled' && hfRes.value) {
-      restaurant = { ...hfRes.value, type: 'home-food' };
+      const val = hfRes.value;
+      restaurant = {
+        ...val,
+        type: 'home-food',
+        menu: val.menuCategories?.map((c: any) => ({
+          id: c.id,
+          title: c.title,
+          items: c.items || []
+        })) || val.menu || []
+      };
     }
   } catch (globalErr) {
     console.error("Critical error during backend hydration:", globalErr);

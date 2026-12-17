@@ -107,10 +107,21 @@ export function OfferDialog({ isOpen, onClose, onSave, itemName, allMenuItems, i
     const selectedType = form.watch('offerType');
 
     React.useEffect(() => {
-        if (isOpen && initialData) {
+        if (isOpen) {
             form.reset({
-                ...form.getValues(),
-                ...initialData
+                isOnOffer: initialData?.isOnOffer ?? false,
+                offerType: initialData?.offerType ?? 'Percentage Discount',
+                offerValue: initialData?.offerValue ?? 0,
+                offerDescription: initialData?.offerDescription ?? '',
+                startDate: initialData?.startDate ?? '',
+                endDate: initialData?.endDate ?? '',
+                startTime: initialData?.startTime ?? '',
+                endTime: initialData?.endTime ?? '',
+                comboItems: initialData?.comboItems ?? [],
+                minOrderValue: initialData?.minOrderValue ?? 0,
+                buyX: initialData?.buyX ?? 1,
+                getY: initialData?.getY ?? 1,
+                planType: (initialData?.planType as any) ?? 'Weekly',
             });
         }
     }, [isOpen, initialData, form]);

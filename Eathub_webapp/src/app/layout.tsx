@@ -12,7 +12,6 @@ import { DeliveryModeProvider } from '@/context/DeliveryModeProvider';
 import { RestaurantProvider } from '@/context/RestaurantProvider';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { RatingFilterProvider } from '@/context/RatingFilterProvider';
-import { FirebaseClientProvider } from '@/firebase/client-provider';
 import { NotificationProvider } from '@/context/NotificationProvider';
 import { FavoritesProvider } from '@/context/FavoritesProvider';
 import { DistanceFilterProvider } from '@/context/DistanceFilterProvider';
@@ -43,30 +42,28 @@ export default function RootLayout({
           inter.variable
         )}
       >
-        <FirebaseClientProvider>
-          <NotificationProvider>
-            <FavoritesProvider>
-              <LocationProvider>
-                <DistanceFilterProvider>
-                  <DeliveryModeProvider>
-                    <RestaurantProvider>
-                      <CartProvider>
-                        <HeaderProvider>
-                          <SidebarProvider>
-                            <RatingFilterProvider>
-                              <SiteLayout>{children}</SiteLayout>
-                            </RatingFilterProvider>
-                          </SidebarProvider>
-                        </HeaderProvider>
-                        <Toaster />
-                      </CartProvider>
-                    </RestaurantProvider>
-                  </DeliveryModeProvider>
-                </DistanceFilterProvider>
-              </LocationProvider>
-            </FavoritesProvider>
-          </NotificationProvider>
-        </FirebaseClientProvider>
+        <NotificationProvider>
+          <FavoritesProvider>
+            <LocationProvider>
+              <DistanceFilterProvider>
+                <DeliveryModeProvider>
+                  <RestaurantProvider>
+                    <CartProvider>
+                      <HeaderProvider>
+                        <SidebarProvider>
+                          <RatingFilterProvider>
+                            <SiteLayout>{children}</SiteLayout>
+                          </RatingFilterProvider>
+                        </SidebarProvider>
+                      </HeaderProvider>
+                      <Toaster />
+                    </CartProvider>
+                  </RestaurantProvider>
+                </DeliveryModeProvider>
+              </DistanceFilterProvider>
+            </LocationProvider>
+          </FavoritesProvider>
+        </NotificationProvider>
       </body>
     </html>
   );

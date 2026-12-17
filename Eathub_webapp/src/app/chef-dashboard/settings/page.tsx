@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Card,
   CardContent,
@@ -31,7 +32,6 @@ import {
   updateChefLegal, 
   updateChefAddress 
 } from '@/services/api';
-import { countries } from '@/constants/countries';
 import { compressImage } from '@/lib/image-utils';
 import {
   Dialog,
@@ -40,13 +40,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger
-} from '@/components/ui/popover';
-import LocationPicker from '@/components/location/LocationPicker';
-import { isValidPhoneNumber } from 'libphonenumber-js';
+import { PhoneNumberInput } from '@/components/ui/phone-number-input';
+const LocationPicker = dynamic(() => import('@/components/location/LocationPicker'), { ssr: false });
+import { DEFAULT_COUNTRY_CODE, isValidMobileForCountry, splitPhoneNumber } from '@/lib/phone-utils';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -92,7 +88,7 @@ export default function SettingsPage() {
     idProofType: '',
     idProofNumber: '',
     idProofUrl: '',
-    countryCode: '+91',
+    countryCode: DEFAULT_COUNTRY_CODE,
     city: '',
     state: '',
     country: '',
@@ -113,8 +109,6 @@ export default function SettingsPage() {
   const [chefId, setChefId] = useState<string | null>(null);
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
   const [isGeocoding, setIsGeocoding] = useState(false);
-  const [isCountrySelectOpen, setIsCountrySelectOpen] = useState(false);
-  const [countrySearch, setCountrySearch] = useState('');
 
   const handleDocumentUpload = (e: React.ChangeEvent<HTMLInputElement>, field: string) => {
     const file = e.target.files?.[0];
@@ -174,6 +168,8 @@ export default function SettingsPage() {
           if (matchD) d = matchD[1];
         }
 
+        const parsedPhone = splitPhoneNumber(data.contactNumber, data.countryCode);
+
         setForm({
           name: data.name ?? 'Maria',
           bio: data.bio ?? '',
@@ -191,13 +187,13 @@ export default function SettingsPage() {
           culinaryDiplomaUrl: data.culinaryDiplomaUrl ?? '',
           // Expansion
           fullName: data.fullName ?? '',
-          contactNumber: data.contactNumber ?? '',
+          contactNumber: parsedPhone.mobileNumber,
           cuisines: data.cuisines ?? '',
           deliveryAvailability: data.deliveryAvailability ?? 'Available',
           idProofType: data.idProofType ?? '',
           idProofNumber: data.idProofNumber ?? '',
           idProofUrl: data.idProofUrl ?? '',
-          countryCode: data.countryCode ?? '+91',
+          countryCode: parsedPhone.countryCode,
           city: data.city ?? '',
           basePrice: data.basePrice?.toString() ?? '',
           workType: data.workType ?? 'Freelance',
@@ -242,8 +238,7 @@ export default function SettingsPage() {
   const handleSaveProfile = async () => {
     if (!chefId) return;
     
-    const fullNumber = `${form.countryCode}${form.contactNumber}`;
-    if (form.contactNumber && !isValidPhoneNumber(fullNumber)) {
+    if (form.contactNumber && !isValidMobileForCountry(form.countryCode, form.contactNumber)) {
       showToast('error', 'Please enter a valid mobile number for the selected country.');
       return;
     }
@@ -254,19 +249,17 @@ export default function SettingsPage() {
       const payload = { ...form, experience: expString };
       await updateChefProfile(chefId, payload);
 
-      if (form.avatarUrl) {
-        try {
-          localStorage.setItem('userAvatar', form.avatarUrl);
-          window.dispatchEvent(new Event('auth-change'));
-        } catch (e) {
-          console.warn("Storage quota exceeded, header icon might not update instantly.");
-        }
+      const trimmedName = form.name?.trim();
+      try {
+        if (trimmedName) localStorage.setItem('userName', trimmedName);
+        if (form.avatarUrl) localStorage.setItem('userAvatar', form.avatarUrl);
+      } catch (e) {
+        console.warn("Storage quota exceeded, header icon might not update instantly.");
       }
+      window.dispatchEvent(new Event('auth-change'));
+      window.dispatchEvent(new Event('chef-profile-updated'));
 
       showToast('success', 'Profile core info saved!');
-      setTimeout(() => {
-        window.dispatchEvent(new Event('chef-profile-updated'));
-      }, 1000);
     } catch (err) {
       showToast('error', 'Failed to save profile');
     } finally {
@@ -412,19 +405,23 @@ export default function SettingsPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-3xl font-bold">Profile & Settings</h1>
+    <div className="max-w-4xl mx-auto space-y-6 pb-10">
+      <div className="mirror-reveal">
+        <h1 className="text-3xl font-bold tracking-tight">Profile & Settings</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Manage your chef profile, address, availability, payout bank, and documents section by section.
+        </p>
+      </div>
 
       {toast && (
-        <div className={`fixed top-4 right-4 z-50 flex items-center gap-2 px-4 py-2 rounded-lg shadow-lg border ${toast.type === 'success' ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-800'}`}>
+        <div className={`mirror-reveal fixed top-4 right-4 z-50 flex items-center gap-2 px-4 py-2 rounded-xl shadow-lg border backdrop-blur-md ${toast.type === 'success' ? 'bg-green-50/90 border-green-200 text-green-800' : 'bg-red-50/90 border-red-200 text-red-800'}`}>
           {toast.type === 'success' ? <CheckCircle2 className="h-5 w-5" /> : <AlertCircle className="h-5 w-5" />}
           {toast.msg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-6">
-          <Card>
+      <div className="flex flex-col space-y-6">
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '0ms' }}>
             <CardHeader>
               <CardTitle>Chef Profile</CardTitle>
               <CardDescription>
@@ -469,7 +466,7 @@ export default function SettingsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div className="space-y-2">
                   <Label>Full Name (Profile Owner)</Label>
                   <Input
@@ -480,70 +477,12 @@ export default function SettingsPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Contact Number</Label>
-                  <div className="flex gap-2">
-                    <Popover open={isCountrySelectOpen} onOpenChange={setIsCountrySelectOpen}>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          className="w-[100px] h-10 px-2 justify-between font-normal text-xs bg-background"
-                        >
-                          <span className="flex items-center gap-1 overflow-hidden text-[10px]">
-                            <span>{countries.find(c => c.code === form.countryCode)?.flag || '🇮🇳'}</span>
-                            <span className="truncate">{form.countryCode}</span>
-                          </span>
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[180px] p-0 shadow-2xl" align="start">
-                        <div className="flex items-center border-b px-2 py-1">
-                          <Search className="mr-2 h-3 w-3 shrink-0 opacity-50" />
-                          <input
-                            className="flex h-7 w-full rounded-md bg-transparent py-2 text-xs outline-none placeholder:text-muted-foreground"
-                            placeholder="Search..."
-                            value={countrySearch}
-                            onChange={(e) => setCountrySearch(e.target.value)}
-                          />
-                        </div>
-                        <div className="max-h-[200px] overflow-y-auto no-scrollbar py-1 text-[10px]">
-                          {countries.filter(c =>
-                            c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
-                            c.code.includes(countrySearch)
-                          ).length === 0 ? (
-                            <div className="py-2 text-center text-muted-foreground">None</div>
-                          ) : (
-                            countries.filter(c =>
-                              c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
-                              c.code.includes(countrySearch)
-                            ).map((c) => (
-                              <button
-                                key={`${c.name}-${c.code}`}
-                                type="button"
-                                className="flex w-full items-center gap-2 px-2 py-1.5 hover:bg-muted transition-colors text-left"
-                                onClick={() => {
-                                  setForm({ ...form, countryCode: c.code });
-                                  setIsCountrySelectOpen(false);
-                                  setCountrySearch('');
-                                }}
-                              >
-                                <span className="text-sm">{c.flag}</span>
-                                <span className="flex-1 truncate">{c.name}</span>
-                                <span className="text-muted-foreground">{c.code}</span>
-                              </button>
-                            ))
-                          )}
-                        </div>
-                      </PopoverContent>
-                    </Popover>
-                    <Input
-                      className="flex-1"
-                      value={form.contactNumber}
-                      onChange={(e) => {
-                        const numericValue = e.target.value.replace(/\D/g, '');
-                        setForm({ ...form, contactNumber: numericValue });
-                      }}
-                      placeholder="Phone for coordination"
-                      inputMode="numeric"
-                    />
-                  </div>
+                  <PhoneNumberInput
+                    countryCode={form.countryCode}
+                    onCountryCodeChange={(code) => setForm(f => ({ ...f, countryCode: code }))}
+                    value={form.contactNumber}
+                    onValueChange={(digits) => setForm(f => ({ ...f, contactNumber: digits }))}
+                  />
                 </div>
               </div>
 
@@ -660,7 +599,7 @@ export default function SettingsPage() {
             </CardFooter>
           </Card>
 
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '70ms' }}>
             <CardHeader>
               <CardTitle>Address Details</CardTitle>
               <CardDescription>
@@ -776,8 +715,8 @@ export default function SettingsPage() {
               </div>
 
               <div className="hidden">
-                 <Input value={form.latitude} />
-                 <Input value={form.longitude} />
+                 <Input value={form.latitude} readOnly />
+                 <Input value={form.longitude} readOnly />
               </div>
             </CardContent>
             <CardFooter>
@@ -788,7 +727,7 @@ export default function SettingsPage() {
             </CardFooter>
           </Card>
 
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '140ms' }}>
             <CardHeader>
               <CardTitle>Availability</CardTitle>
               <CardDescription>
@@ -797,7 +736,7 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               {DAYS.map(day => (
-                <div key={day} className="flex items-center justify-between p-3 rounded-lg border">
+                <div key={day} className="mirror-row flex items-center justify-between p-3 rounded-xl border">
                   <span className="font-medium">{day}</span>
                   <div className="flex items-center gap-4">
                     <Switch
@@ -818,10 +757,8 @@ export default function SettingsPage() {
               </Button>
             </CardFooter>
           </Card>
-        </div>
 
-        <div className="space-y-6">
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '210ms' }}>
             <CardHeader>
               <CardTitle>Payment Details</CardTitle>
               <CardDescription>
@@ -867,7 +804,7 @@ export default function SettingsPage() {
             </CardFooter>
           </Card>
 
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '280ms' }}>
             <CardHeader>
               <CardTitle>Documents</CardTitle>
               <CardDescription>
@@ -983,7 +920,6 @@ export default function SettingsPage() {
               </Button>
             </CardFooter>
           </Card>
-        </div>
       </div>
     </div>
   );

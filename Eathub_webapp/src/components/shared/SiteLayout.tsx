@@ -1,7 +1,7 @@
 // components/layout/SiteLayout.tsx
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Home,
@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { Header } from './Header';
 import { Footer } from './Footer';
-import { useUser } from '@/firebase';
 import { usePathname } from 'next/navigation';
 import { useHeader } from '@/context/HeaderProvider';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
@@ -35,7 +34,6 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 export function SiteLayout({ children }: { children: React.ReactNode }) {
-  const { user, isUserLoading } = useUser();
   const pathname = usePathname();
 
   // where to show sidebar
@@ -63,7 +61,7 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
   const [contentAnimate, setContentAnimate] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [showMenuTrigger, setShowMenuTrigger] = useState(true);
-  const [lastScrollY, setLastScrollY] = useState(0);
+  const lastScrollYRef = useRef(0);
 
   const [windowWidth, setWindowWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
@@ -87,26 +85,20 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
 
     const handleScroll = () => {
       const currentScrollY = window.scrollY;
+      const prevScrollY = lastScrollYRef.current;
 
-      if (currentScrollY < lastScrollY) {
+      if (currentScrollY < prevScrollY) {
         // Scrolling UP - show immediately
         setShowMenuTrigger(true);
-      } else if (currentScrollY > lastScrollY && currentScrollY > 64) {
+      } else if (currentScrollY > prevScrollY && currentScrollY > 64) {
         // Scrolling DOWN - hide
         setShowMenuTrigger(false);
       }
 
-      setLastScrollY(currentScrollY);
+      lastScrollYRef.current = currentScrollY;
 
-      // Auto-hide after 3 seconds of inactivity if currently shown
-      clearTimeout((window as any).menuTriggerTimer);
       if (currentScrollY < 100) {
         setShowMenuTrigger(true); // Keep shown at top
-      } else {
-        (window as any).menuTriggerTimer = setTimeout(() => {
-           // Optional: you can auto-hide here if you want it to disappear when idle
-           // setShowMenuTrigger(false); 
-        }, 3000);
       }
     };
 
@@ -118,7 +110,7 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
       window.removeEventListener('scroll', handleScroll);
       clearTimeout(initialTimer);
     };
-  }, [lastScrollY]);
+  }, []);
 
   useEffect(() => {
     setContentAnimate(true);
@@ -129,10 +121,11 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
   const toggleCollapse = () => setIsCollapsed((p) => !p);
   const toggleMobileSidebar = () => setIsMobileSidebarOpen(!isMobileSidebarOpen);
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     if (window.confirm("Are you sure you want to logout?")) {
-      const { signOut } = await import('@/firebase');
-      if (signOut) signOut();
+      localStorage.clear();
+      window.dispatchEvent(new Event('auth-change'));
+      window.location.href = '/login';
     }
   };
 
@@ -141,11 +134,11 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
     { name: 'Home Food', icon: Utensils, href: '/home-food' },
     { name: 'Restaurant', icon: Building2, href: '/restaurants' },
     { name: 'Chefs', icon: ChefHat, href: '/chefs' },
-    { name: 'Promotions', icon: Ticket, href: '#' },
-    { name: 'Invite Friends', icon: Gift, href: '#' },
+    { name: 'Promotions', icon: Ticket, href: '/offers' },
+    { name: 'Favorites', icon: Gift, href: '/favorites' },
   ];
 
-  const categoriesNav = [{ name: 'Best of Eat Hub', icon: Heart, href: '#' }];
+  const categoriesNav = [{ name: 'Best of Eat Hub', icon: Heart, href: '/restaurants' }];
 
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname?.startsWith(href);
@@ -330,8 +323,8 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
           style={{}}
         />
 
-        {/* Floating Hamburger Trigger */}
-        {!isMdUp && !isMobileSidebarOpen && (
+        {/* Floating Hamburger Trigger - only shown on pages where consumer sidebar is active */}
+        {!isMdUp && showSidebar && !isMobileSidebarOpen && (
           <div
             className={cn(
               "fixed left-4 z-[60] transition-all duration-700 ease-in-out",
@@ -341,12 +334,7 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
           >
             <Button
               onClick={toggleMobileSidebar}
-              className="h-10 w-10 rounded-full shadow-lg border border-white/40 flex items-center justify-center p-0 overflow-hidden group transition-transform active:scale-95"
-              style={{
-                background: 'rgba(255, 255, 255, 0.75)',
-                backdropFilter: 'blur(12px) saturate(180%)',
-                boxShadow: '0 4px 16px rgba(0, 0, 0, 0.1), inset 0 0 10px rgba(255, 255, 255, 0.5)',
-              }}
+              className="h-10 w-10 rounded-full shadow-lg border border-border bg-white/95 flex items-center justify-center p-0 overflow-hidden group transition-transform active:scale-95"
             >
               <div className="absolute inset-0 bg-orange-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
               <Menu className="h-5 w-5 text-orange-500 relative z-10 drop-shadow-sm" />

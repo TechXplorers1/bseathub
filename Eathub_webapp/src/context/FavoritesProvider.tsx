@@ -1,7 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getFavoriteIds } from '@/services/api';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { getFavoriteIds, getValidToken } from '@/services/api';
 
 interface FavoritesContextType {
   favoriteIds: Record<string, string[]>;
@@ -14,24 +14,35 @@ const FavoritesContext = createContext<FavoritesContextType | undefined>(undefin
 export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const [favoriteIds, setFavoriteIds] = useState<Record<string, string[]>>({});
 
-  const refreshFavorites = async () => {
-    if (!localStorage.getItem('token')) return;
+  const refreshFavorites = useCallback(async () => {
+    if (!getValidToken()) {
+      setFavoriteIds({});
+      return;
+    }
     try {
       const ids = await getFavoriteIds();
       setFavoriteIds(ids);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.status === 401) {
+        setFavoriteIds({});
+        return;
+      }
       console.error('Failed to fetch favorite IDs', err);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshFavorites();
-    
-    // Listen for local storage changes (login/logout)
-    const handleStorage = () => refreshFavorites();
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+
+    // Listen for auth/session changes in both same-tab and cross-tab storage
+    const handleAuthOrStorage = () => refreshFavorites();
+    window.addEventListener('storage', handleAuthOrStorage);
+    window.addEventListener('auth-change', handleAuthOrStorage);
+    return () => {
+      window.removeEventListener('storage', handleAuthOrStorage);
+      window.removeEventListener('auth-change', handleAuthOrStorage);
+    };
+  }, [refreshFavorites]);
 
   const isFavorite = (id: string, type: string) => {
     const typeIds = favoriteIds[type] || [];

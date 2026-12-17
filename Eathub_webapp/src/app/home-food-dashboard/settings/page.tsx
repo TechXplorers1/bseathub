@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Card,
   CardContent,
@@ -36,16 +37,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import LocationPicker from '@/components/location/LocationPicker';
-import { countries } from '@/constants/countries';
+const LocationPicker = dynamic(() => import('@/components/location/LocationPicker'), { ssr: false });
 import { compressImage } from '@/lib/image-utils';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger
-} from '@/components/ui/popover';
+import { PhoneNumberInput } from '@/components/ui/phone-number-input';
 import { Globe, Phone, Search, FileText, Upload, Trash2, Plus, Home, MapPin } from 'lucide-react';
-import { isValidPhoneNumber } from 'libphonenumber-js';
+import { DEFAULT_COUNTRY_CODE, isValidMobileForCountry, splitPhoneNumber } from '@/lib/phone-utils';
 
 // ─── Types ──────────────────────────────────────────────────────────────
 export type DayAvailability = { day: string; isOpen: boolean; openTime: string; closeTime: string };
@@ -102,7 +98,7 @@ const EMPTY_FORM: ProfileForm = {
   addressLine1: '', addressLine2: '', city: '', state: '', postalCode: '', country: 'India',
   legalBusinessName: '', gstNumber: '', panNumber: '', fssaiLicenseNumber: '',
   businessType: '', bankAccountHolderName: '', bankAccountNumber: '', bankIFSC: '', bankName: '',
-  fullName: '', contactNumber: '', countryCode: '+91', cuisines: '', specialtyDishes: '', deliveryAvailability: 'Available',
+  fullName: '', contactNumber: '', countryCode: DEFAULT_COUNTRY_CODE, cuisines: '', specialtyDishes: '', deliveryAvailability: 'Available',
   idProofType: '', idProofNumber: '', idProofUrl: null,
   latitude: null, longitude: null,
 };
@@ -115,8 +111,6 @@ export default function HomeFoodSettingsPage() {
   const [homeFoodId, setHomeFoodId] = useState<string | null>(null);
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
   const [isGeocoding, setIsGeocoding] = useState(false);
-  const [isCountrySelectOpen, setIsCountrySelectOpen] = useState(false);
-  const [countrySearch, setCountrySearch] = useState('');
   const idProofInputRef = useRef<HTMLInputElement>(null);
 
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -129,6 +123,7 @@ export default function HomeFoodSettingsPage() {
 
     fetchHomeFoodProfile(hid)
       .then((data: any) => {
+        const parsedPhone = splitPhoneNumber(data.contactNumber, data.countryCode);
         setForm({
           name: data.name ?? '',
           description: data.description ?? '',
@@ -162,8 +157,8 @@ export default function HomeFoodSettingsPage() {
           bankIFSC: data.bankIFSC ?? '',
           bankName: data.bankName ?? '',
           fullName: data.fullName ?? '',
-          contactNumber: data.contactNumber ?? '',
-          countryCode: data.countryCode ?? '+91',
+          contactNumber: parsedPhone.mobileNumber,
+          countryCode: parsedPhone.countryCode,
           cuisines: data.cuisines ?? '',
           specialtyDishes: data.specialtyDishes ?? '',
           deliveryAvailability: data.deliveryAvailability ?? 'Available',
@@ -210,8 +205,7 @@ export default function HomeFoodSettingsPage() {
   const handleSaveProfile = async () => {
     if (!homeFoodId) return;
     
-    const fullNumber = `${form.countryCode}${form.contactNumber}`;
-    if (form.contactNumber && !isValidPhoneNumber(fullNumber)) {
+    if (form.contactNumber && !isValidMobileForCountry(form.countryCode, form.contactNumber)) {
       showToast('error', 'Please enter a valid mobile number for the selected country.');
       return;
     }
@@ -233,14 +227,15 @@ export default function HomeFoodSettingsPage() {
       };
       await updateHomeFoodProfile(homeFoodId, payload);
 
-      if (form.imageId) {
-        try {
-          localStorage.setItem('userAvatar', form.imageId);
-          window.dispatchEvent(new Event('auth-change'));
-        } catch (e) {
-          console.warn("Storage quota exceeded, header icon might not update instantly.");
-        }
+      const trimmedName = form.name?.trim();
+      try {
+        if (trimmedName) localStorage.setItem('userName', trimmedName);
+        if (form.imageId) localStorage.setItem('userAvatar', form.imageId);
+      } catch (e) {
+        console.warn("Storage quota exceeded, header icon might not update instantly.");
       }
+      window.dispatchEvent(new Event('auth-change'));
+      window.dispatchEvent(new Event('home-food-profile-updated'));
 
       showToast('success', 'Profile core info saved!');
     } catch (err: any) {
@@ -382,22 +377,27 @@ export default function HomeFoodSettingsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-3xl font-bold">Settings</h1>
+    <div className="max-w-4xl mx-auto space-y-6 pb-10">
+      <div className="mirror-reveal">
+        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Manage your kitchen profile, hours, pickup location, and legal details section by section.
+        </p>
+      </div>
 
       {toast && (
-        <div className={`flex items-center gap-3 rounded-lg border px-4 py-3 text-sm font-medium transition-all
+        <div className={`mirror-reveal flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition-all shadow-sm
             ${toast.type === 'success'
-            ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-            : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300'}`}>
+            ? 'border-green-200 bg-green-50/90 text-green-800 dark:border-green-800 dark:bg-green-950/90 dark:text-green-300'
+            : 'border-red-200 bg-red-50/90 text-red-800 dark:border-red-800 dark:bg-red-950/90 dark:text-red-300'}`}>
           {toast.type === 'success' ? <CheckCircle2 className="h-5 w-5 shrink-0" /> : <AlertCircle className="h-5 w-5 shrink-0" />}
           {toast.msg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 3xl:grid-cols-4 gap-6 items-start">
+      <div className="flex flex-col space-y-6">
         {/* Core Profile Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '0ms' }}>
             <CardHeader>
               <CardTitle>Home Food Profile</CardTitle>
               <CardDescription>Public core details and brand images.</CardDescription>
@@ -451,77 +451,27 @@ export default function HomeFoodSettingsPage() {
 
               <Separator />
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div className="space-y-2">
-                  <Label>Full Name</Label>
+                  <Label>Home Food / Kitchen Name</Label>
+                  <Input
+                    value={form.name}
+                    onChange={setField('name')}
+                    placeholder="e.g. Grandma's Spice Kitchen"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Owner Full Name</Label>
                   <Input value={form.fullName} onChange={setField('fullName')} placeholder="Legal Full Name" />
                 </div>
                 <div className="space-y-2">
                   <Label>Contact Number</Label>
-                  <div className="flex gap-2">
-                    <Popover open={isCountrySelectOpen} onOpenChange={setIsCountrySelectOpen}>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          className="w-[110px] h-10 px-2 justify-between font-normal text-xs bg-background"
-                        >
-                          <span className="flex items-center gap-1 overflow-hidden">
-                            <span>{countries.find(c => c.code === form.countryCode)?.flag || '🇮🇳'}</span>
-                            <span className="truncate">{form.countryCode}</span>
-                          </span>
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[200px] p-0 shadow-2xl" align="start">
-                        <div className="flex items-center border-b px-3 py-2">
-                          <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
-                          <input
-                            className="flex h-8 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
-                            placeholder="Search code..."
-                            value={countrySearch}
-                            onChange={(e) => setCountrySearch(e.target.value)}
-                          />
-                        </div>
-                        <div className="max-h-[250px] overflow-y-auto no-scrollbar py-1 text-xs">
-                          {countries.filter(c =>
-                            c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
-                            c.code.includes(countrySearch)
-                          ).length === 0 ? (
-                            <div className="py-4 text-center">Not found</div>
-                          ) : (
-                            countries.filter(c =>
-                              c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
-                              c.code.includes(countrySearch)
-                            ).map((c) => (
-                              <button
-                                key={`${c.name}-${c.code}`}
-                                type="button"
-                                className="flex w-full items-center gap-2 px-3 py-2 hover:bg-muted transition-colors text-left"
-                                onClick={() => {
-                                  setForm({ ...form, countryCode: c.code });
-                                  setIsCountrySelectOpen(false);
-                                  setCountrySearch('');
-                                }}
-                              >
-                                <span className="text-base">{c.flag}</span>
-                                <span className="flex-1 truncate">{c.name}</span>
-                                <span className="text-muted-foreground">{c.code}</span>
-                              </button>
-                            ))
-                          )}
-                        </div>
-                      </PopoverContent>
-                    </Popover>
-                    <Input
-                      value={form.contactNumber}
-                      onChange={(e) => {
-                        const numericValue = e.target.value.replace(/\D/g, '');
-                        setForm(f => ({ ...f, contactNumber: numericValue }));
-                      }}
-                      className="flex-1"
-                      placeholder="Mobile Number"
-                      inputMode="numeric"
-                    />
-                  </div>
+                  <PhoneNumberInput
+                    countryCode={form.countryCode}
+                    onCountryCodeChange={(code) => setForm(f => ({ ...f, countryCode: code }))}
+                    value={form.contactNumber}
+                    onValueChange={(digits) => setForm(f => ({ ...f, contactNumber: digits }))}
+                  />
                 </div>
               </div>
 
@@ -577,13 +527,13 @@ export default function HomeFoodSettingsPage() {
           </Card>
 
           {/* Working Hours & Availability Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '70ms' }}>
             <CardHeader>
               <CardTitle>Working Hours & Availability</CardTitle>
               <CardDescription>Set the hours you are active for orders.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg border">
+              <div className="mirror-row flex items-center justify-between p-4 bg-muted/30 rounded-xl border">
                 <div className="space-y-0.5">
                   <Label>Currently Accepting Orders</Label>
                   <p className="text-xs text-muted-foreground">Turn this off to temporarily close your kitchen globally.</p>
@@ -595,7 +545,7 @@ export default function HomeFoodSettingsPage() {
               </div>
               <Separator />
               {form.workingHours.map((wh, index) => (
-                <div key={wh.day} className="flex flex-wrap items-center justify-between p-3 rounded-lg border gap-y-3">
+                <div key={wh.day} className="mirror-row flex flex-wrap items-center justify-between p-3 rounded-xl border gap-y-3">
                   <div className="flex items-center gap-3">
                     <span className="font-medium text-sm w-20">{wh.day}</span>
                     <div className="flex items-center gap-2">
@@ -658,7 +608,7 @@ export default function HomeFoodSettingsPage() {
           </Card>
 
           {/* Address Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '140ms' }}>
             <CardHeader>
               <CardTitle>Pickup Address</CardTitle>
               <CardDescription>Where orders will be picked up from.</CardDescription>
@@ -744,8 +694,8 @@ export default function HomeFoodSettingsPage() {
               </div>
 
               <div className="hidden">
-                 <Input value={form.latitude ?? ''} />
-                 <Input value={form.longitude ?? ''} />
+                 <Input value={form.latitude ?? ''} readOnly />
+                 <Input value={form.longitude ?? ''} readOnly />
               </div>
             </CardContent>
             <CardFooter>
@@ -758,28 +708,64 @@ export default function HomeFoodSettingsPage() {
 
 
           {/* Legal/Bank Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '210ms' }}>
             <CardHeader>
               <CardTitle>Legal & Bank Details</CardTitle>
-              <CardDescription>Required for payouts.</CardDescription>
+              <CardDescription>Required for business compliance and payouts.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Legal Business Name</Label>
+                  <Input value={form.legalBusinessName} onChange={setField('legalBusinessName')} placeholder="Registered legal entity or kitchen name" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Business Type</Label>
+                  <Select value={form.businessType} onValueChange={(v) => setForm(f => ({ ...f, businessType: v }))}>
+                    <SelectTrigger><SelectValue placeholder="Select business type" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Individual / Home Cook">Individual / Home Cook</SelectItem>
+                      <SelectItem value="Sole Proprietorship">Sole Proprietorship</SelectItem>
+                      <SelectItem value="Partnership">Partnership</SelectItem>
+                      <SelectItem value="Private Limited">Private Limited</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>GST Number (Optional)</Label>
+                  <Input value={form.gstNumber} onChange={setField('gstNumber')} placeholder="e.g. 22AAAAA0000A1Z5" />
+                </div>
+                <div className="space-y-2">
+                  <Label>PAN Number</Label>
+                  <Input value={form.panNumber} onChange={setField('panNumber')} placeholder="e.g. ABCDE1234F" />
+                </div>
+              </div>
               <div className="space-y-2">
                 <Label>FSSAI License No. (Optional)</Label>
                 <Input value={form.fssaiLicenseNumber} onChange={setField('fssaiLicenseNumber')} />
               </div>
               <Separator />
-              <div className="space-y-2">
-                <Label>Account Holder</Label>
-                <Input value={form.bankAccountHolderName} onChange={setField('bankAccountHolderName')} />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Account Holder</Label>
+                  <Input value={form.bankAccountHolderName} onChange={setField('bankAccountHolderName')} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Bank Name</Label>
+                  <Input value={form.bankName} onChange={setField('bankName')} placeholder="e.g. State Bank of India" />
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label>Account Number</Label>
-                <Input value={form.bankAccountNumber} onChange={setField('bankAccountNumber')} type="password" />
-              </div>
-              <div className="space-y-2">
-                <Label>IFSC</Label>
-                <Input value={form.bankIFSC} onChange={setField('bankIFSC')} />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Account Number</Label>
+                  <Input value={form.bankAccountNumber} onChange={setField('bankAccountNumber')} type="password" />
+                </div>
+                <div className="space-y-2">
+                  <Label>IFSC</Label>
+                  <Input value={form.bankIFSC} onChange={setField('bankIFSC')} />
+                </div>
               </div>
               <Separator className="my-4" />
               <CardTitle className="text-lg">Identity Verification</CardTitle>
@@ -853,7 +839,10 @@ export default function HomeFoodSettingsPage() {
             </CardFooter>
           </Card>
 
-          <Card className={form.isOpen ? "border-destructive" : "border-green-500"}>
+          <Card
+            className={`mirror-card mirror-reveal rounded-2xl ${form.isOpen ? "border-destructive/40" : "border-green-500/50"}`}
+            style={{ animationDelay: '280ms' }}
+          >
             <CardHeader>
               <CardTitle className={form.isOpen ? "text-destructive font-bold" : "text-green-600 font-bold"}>
                 {form.isOpen ? "Danger Zone" : "Kitchen Deactivated"}

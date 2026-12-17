@@ -1,6 +1,71 @@
 // src/services/api.ts
-export const BASE_URL = 'http://localhost:8081/api/v1';
+export const BASE_URL = 'http://localhost:8085/api/v1';
 export const AUTH_URL = `${BASE_URL}/auth`;
+
+const AUTH_STORAGE_KEYS = [
+    'token',
+    'userId',
+    'userEmail',
+    'userName',
+    'userRole',
+    'userAvatar',
+    'eathubLoggedIn',
+    'restaurantId',
+    'homeFoodId',
+    'chefId',
+    'providerId',
+];
+
+export function isJwtExpired(token: string | null | undefined): boolean {
+    if (!token) return true;
+    const raw = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+    if (!raw || raw === 'null' || raw === 'undefined') return true;
+    const parts = raw.split('.');
+    if (parts.length !== 3) return false;
+    try {
+        const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const json = decodeURIComponent(
+            atob(base64)
+                .split('')
+                .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                .join('')
+        );
+        const payload = JSON.parse(json);
+        if (typeof payload.exp === 'number') {
+            return payload.exp * 1000 <= Date.now();
+        }
+        return false;
+    } catch {
+        return true;
+    }
+}
+
+export function clearAuthSession(): void {
+    if (typeof window === 'undefined') return;
+    const hadSession = AUTH_STORAGE_KEYS.some((key) => localStorage.getItem(key) !== null);
+    if (!hadSession) return;
+    AUTH_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+    window.dispatchEvent(new Event('auth-change'));
+}
+
+export function getValidToken(): string | null {
+    if (typeof window === 'undefined') return null;
+    const rawToken = localStorage.getItem('token');
+    if (!rawToken || rawToken === 'null' || rawToken === 'undefined') return null;
+    const clean = rawToken.startsWith('Bearer ') ? rawToken.slice(7).trim() : rawToken.trim();
+    if (!clean) return null;
+    if (isJwtExpired(clean)) {
+        clearAuthSession();
+        return null;
+    }
+    return clean;
+}
+
+function createAuthError(message = 'Your session has expired. Please sign in again.', status = 401): Error {
+    const err = new Error(message);
+    (err as any).status = status;
+    return err;
+}
 
 export const fetchRestaurants = async () => {
     const res = await fetch(`${BASE_URL}/restaurants`);
@@ -252,7 +317,7 @@ export const fetchHomeFoodBySlug = async (slug: string) => {
 };
 
 export const fetchHomeFoodById = async (id: string) => {
-    const res = await fetch(`${BASE_URL}/home-food/slug/${id}`);
+    const res = await fetch(`${BASE_URL}/home-food/${id}`);
     if (!res.ok) throw new Error("Home food provider not found");
     return res.json();
 };
@@ -264,33 +329,45 @@ export const fetchRestaurantById = async (id: string) => {
 };
 
 export const fetchChefById = async (id: string) => {
-    const res = await fetch(`${BASE_URL}/chefs/slug/${id}`);
+    const res = await fetch(`${BASE_URL}/chefs/${id}`);
     if (!res.ok) throw new Error("Chef not found");
     return res.json();
 };
 
 export const updateProfile = async (payload: any) => {
+    const token = getValidToken();
+    if (!token) throw createAuthError();
     const res = await fetch(`${BASE_URL}/users/profile`, {
         method: 'PUT',
         headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
+            'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify(payload),
     });
+    if (res.status === 401) {
+        clearAuthSession();
+        throw createAuthError();
+    }
     if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         throw new Error(err.message || "Failed to update profile");
     }
     return res.json();
 };
 
 export const fetchUserProfile = async () => {
+    const token = getValidToken();
+    if (!token) throw createAuthError();
     const res = await fetch(`${BASE_URL}/users/profile`, {
         headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
+            'Authorization': `Bearer ${token}`
         },
     });
+    if (res.status === 401) {
+        clearAuthSession();
+        throw createAuthError();
+    }
     if (!res.ok) {
         const errorText = await res.text().catch(() => '');
         const error = new Error(errorText || "Failed to fetch profile");
@@ -678,7 +755,7 @@ export const createRazorpayOrder = async (amount: number) => {
 };
 
 export const updateFcmToken = async (fcmToken: string): Promise<void> => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    const token = getValidToken();
     if (!token) return;
 
     const res = await fetch(`${BASE_URL}/users/fcm-token`, {
@@ -689,7 +766,11 @@ export const updateFcmToken = async (fcmToken: string): Promise<void> => {
         },
         body: JSON.stringify({ fcmToken }),
     });
-    if (!res.ok && res.status !== 401) {
+    if (res.status === 401) {
+        clearAuthSession();
+        return;
+    }
+    if (!res.ok) {
         console.warn('Failed to update FCM token on backend');
     }
 };
@@ -703,101 +784,80 @@ export const updateOrderPaymentStatus = async (orderId: string, paymentStatus: s
 };
 
 export const fetchMyOrders = async (fallbackRestaurantId?: string): Promise<OrderResponse[]> => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    const restaurantId = fallbackRestaurantId || (typeof window !== 'undefined' ? (localStorage.getItem('restaurantId') || localStorage.getItem('providerId')) : null);
-    const homeFoodId = typeof window !== 'undefined' ? (localStorage.getItem('homeFoodId') || localStorage.getItem('providerId')) : null;
-    const userId = typeof window !== 'undefined' ? localStorage.getItem('userId') : null;
+    const token = getValidToken();
+    const role = typeof window !== 'undefined' ? (localStorage.getItem('userRole') || '').toUpperCase() : '';
+    const restaurantId = fallbackRestaurantId || (typeof window !== 'undefined' ? localStorage.getItem('restaurantId') : null);
+    const homeFoodId = typeof window !== 'undefined' ? localStorage.getItem('homeFoodId') : null;
 
-    // 1. If we have a valid token (not 'null', 'undefined', empty), try /orders/mine first
-    if (token && token !== 'null' && token !== 'undefined' && token.trim().length > 10) {
+    // 1. Authenticated token path: always trust /orders/mine (even when empty [])
+    if (token) {
         try {
             const res = await fetch(`${BASE_URL}/orders/mine`, {
                 headers: {
-                    'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+                    'Authorization': `Bearer ${token}`
                 }
             });
-            if (res.ok) {
+            if (res.status === 401) {
+                clearAuthSession();
+            } else if (res.ok) {
                 const data = await res.json();
-                if (Array.isArray(data) && data.length > 0) {
-                    return data;
-                }
+                return Array.isArray(data) ? data : [];
             }
         } catch (e) {
-            console.warn("fetchMyOrders /orders/mine failed, attempting direct provider lookup:", e);
+            console.warn("fetchMyOrders /orders/mine failed:", e);
         }
     }
 
-    // 2. If restaurantId is known, fetch directly via /orders/restaurant/{restaurantId}
-    if (restaurantId && restaurantId !== 'null' && restaurantId !== 'undefined') {
+    // 2. Role-scoped direct provider fallback
+    if (role !== 'HOMEFOOD' && restaurantId && restaurantId !== 'null' && restaurantId !== 'undefined') {
         try {
             const res = await fetch(`${BASE_URL}/orders/restaurant/${restaurantId}`);
             if (res.ok) {
                 const data = await res.json();
-                if (Array.isArray(data)) return data;
+                return Array.isArray(data) ? data : [];
             }
         } catch (e) {
             console.warn("Failed to fetch orders by restaurantId:", e);
         }
     }
 
-    // 3. If homeFoodId is known, fetch directly via /orders/home-food/{homeFoodId}
-    if (homeFoodId && homeFoodId !== 'null' && homeFoodId !== 'undefined') {
+    if ((role === 'HOMEFOOD' || !restaurantId) && homeFoodId && homeFoodId !== 'null' && homeFoodId !== 'undefined') {
         try {
             const res = await fetch(`${BASE_URL}/orders/home-food/${homeFoodId}`);
             if (res.ok) {
                 const data = await res.json();
-                if (Array.isArray(data)) return data;
+                return Array.isArray(data) ? data : [];
             }
         } catch (e) {
             console.warn("Failed to fetch orders by homeFoodId:", e);
         }
     }
 
-    // 4. If we have userId, check if this user owns a restaurant or home food provider
-    if (userId && userId !== 'null' && userId !== 'undefined') {
-        try {
-            const res = await fetch(`${BASE_URL}/restaurants`);
-            if (res.ok) {
-                const restaurants = await res.json();
-                const matched = restaurants.find((r: any) => r.ownerId === userId || r.owner?.id === userId);
-                if (matched?.id) {
-                    if (typeof window !== 'undefined') localStorage.setItem('restaurantId', matched.id);
-                    const ordersRes = await fetch(`${BASE_URL}/orders/restaurant/${matched.id}`);
-                    if (ordersRes.ok) {
-                        const data = await ordersRes.json();
-                        if (Array.isArray(data)) return data;
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn("Failed to match restaurant by userId:", e);
-        }
-    }
-
-    // 5. Fallback for testing/dev if no orders were resolved yet (e.g. dev environment where restaurant has orders)
-    try {
-        const res = await fetch(`${BASE_URL}/restaurants`);
-        if (res.ok) {
-            const allRest = await res.json();
-            for (const r of allRest) {
-                const oRes = await fetch(`${BASE_URL}/orders/restaurant/${r.id}`);
-                if (oRes.ok) {
-                    const oData = await oRes.json();
-                    if (Array.isArray(oData) && oData.length > 0) {
-                        if (typeof window !== 'undefined' && !localStorage.getItem('restaurantId')) {
-                            localStorage.setItem('restaurantId', r.id);
-                            localStorage.setItem('restaurantName', r.name);
-                        }
-                        return oData;
-                    }
-                }
-            }
-        }
-    } catch (e) {
-        console.warn("Global fallback orders lookup error:", e);
-    }
-
     return [];
+};
+
+export const searchDiscoveryCatalog = async (query: string) => {
+    const res = await fetch(`${BASE_URL}/discovery/search?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return { items: [] };
+    return res.json();
+};
+
+export const fetchPopularDishes = async () => {
+    const res = await fetch(`${BASE_URL}/discovery/popular-dishes`);
+    if (!res.ok) return [];
+    return res.json();
+};
+
+export const fetchAllPlatformOrders = async (): Promise<OrderResponse[]> => {
+    const res = await fetch(`${BASE_URL}/orders/all`);
+    if (!res.ok) throw new Error("Failed to fetch all platform orders");
+    return res.json();
+};
+
+export const fetchAllPlatformBookings = async (): Promise<any[]> => {
+    const res = await fetch(`${BASE_URL}/chef-bookings/all`);
+    if (!res.ok) throw new Error("Failed to fetch all platform bookings");
+    return res.json();
 };
 
 export const updateOrderStatus = async (orderId: string, status: string): Promise<OrderResponse> => {
@@ -843,32 +903,50 @@ export const clearAllNotifications = async (userId: string) => {
 /* ================= FAVORITES ================= */
 
 export const toggleFavorite = async (targetId: string, targetType: string): Promise<boolean> => {
-    const response = await fetch(`${BASE_URL}/favorites/toggle?targetId=${targetId}&targetType=${targetType}`, {
+    const token = getValidToken();
+    if (!token) throw createAuthError('Please sign in to save favorites.');
+    const response = await fetch(`${BASE_URL}/favorites/toggle?targetId=${encodeURIComponent(targetId)}&targetType=${encodeURIComponent(targetType)}`, {
         method: 'POST',
         headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
+            'Authorization': `Bearer ${token}`
         }
     });
+    if (response.status === 401) {
+        clearAuthSession();
+        throw createAuthError();
+    }
     if (!response.ok) throw new Error('Failed to toggle favorite');
     return response.json();
 };
 
 export const getFavoriteIds = async (): Promise<Record<string, string[]>> => {
+    const token = getValidToken();
+    if (!token) throw createAuthError('Please sign in to view favorites.');
     const response = await fetch(`${BASE_URL}/favorites/ids`, {
         headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
+            'Authorization': `Bearer ${token}`
         }
     });
+    if (response.status === 401) {
+        clearAuthSession();
+        throw createAuthError();
+    }
     if (!response.ok) throw new Error('Failed to fetch favorite IDs');
     return response.json();
 };
 
 export const getDetailedFavorites = async (targetType: string): Promise<any[]> => {
-    const response = await fetch(`${BASE_URL}/favorites/details?targetType=${targetType}`, {
+    const token = getValidToken();
+    if (!token) throw createAuthError('Please sign in to view favorites.');
+    const response = await fetch(`${BASE_URL}/favorites/details?targetType=${encodeURIComponent(targetType)}`, {
         headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
+            'Authorization': `Bearer ${token}`
         }
     });
+    if (response.status === 401) {
+        clearAuthSession();
+        throw createAuthError();
+    }
     if (!response.ok) throw new Error('Failed to fetch detailed favorites');
     return response.json();
 };
@@ -881,5 +959,71 @@ export const fetchNearbyProviders = async (
     const res = await fetch(`${BASE_URL}/discovery/nearby?lat=${lat}&lng=${lng}&radius=${radius}`);
     if (!res.ok) throw new Error('Failed to fetch nearby providers');
     return res.json();
+};
+
+export interface SupportIssuePayload {
+    partnerType: 'Restaurant' | 'HomeFood' | 'Chef';
+    partnerId?: string;
+    partnerName?: string;
+    senderName?: string;
+    senderEmail: string;
+    senderPhone?: string;
+    category: string;
+    priority: string;
+    subject: string;
+    description: string;
+    orderReference?: string;
+}
+
+export interface SupportTicketResponse {
+    id: string;
+    partnerType: string;
+    partnerId?: string;
+    partnerName?: string;
+    senderName?: string;
+    senderEmail: string;
+    senderPhone?: string;
+    category: string;
+    priority: string;
+    subject: string;
+    description: string;
+    orderReference?: string;
+    adminEmail?: string;
+    status: string;
+    emailSent: boolean;
+    emailError?: string;
+    createdAt: string;
+}
+
+export const submitSupportIssue = async (
+    payload: SupportIssuePayload
+): Promise<SupportTicketResponse> => {
+    const res = await fetch(`${BASE_URL}/support/issues`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.message || `Failed to submit support issue (${res.status})`);
+    }
+    return res.json();
+};
+
+export const fetchPartnerSupportIssues = async (
+    partnerId?: string | null,
+    senderEmail?: string | null
+): Promise<SupportTicketResponse[]> => {
+    if (partnerId) {
+        const res = await fetch(`${BASE_URL}/support/issues/partner/${partnerId}`);
+        if (res.ok) return res.json();
+    }
+    if (senderEmail) {
+        const res = await fetch(
+            `${BASE_URL}/support/issues/sender?email=${encodeURIComponent(senderEmail)}`
+        );
+        if (res.ok) return res.json();
+    }
+    return [];
 };
 

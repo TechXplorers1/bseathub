@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Card,
   CardContent,
@@ -31,6 +31,10 @@ type RegistrationType = 'All' | 'Restaurant' | 'Home Food' | 'Chef';
 export function RegistrationsTable({ registrations: initialRegistrations }: RegistrationsTableProps) {
   const [registrations, setRegistrations] = useState(initialRegistrations);
   const [activeTab, setActiveTab] = useState<RegistrationType>('All');
+
+  useEffect(() => {
+    setRegistrations(initialRegistrations);
+  }, [initialRegistrations]);
 
   const handleRegistration = (id: string, approved: boolean) => {
     setRegistrations(registrations.filter(r => r.id !== id));

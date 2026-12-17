@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { updateBookingStatus } from '@/services/api';
 import {
   Card,
   CardContent,
@@ -36,8 +37,17 @@ export function BookingsTable({ bookings: initialBookings }: BookingsTableProps)
   const [bookings, setBookings] = useState(initialBookings);
   const [searchTerm, setSearchTerm] = useState('');
 
-  const handleStatusChange = (bookingId: string, status: 'Confirmed' | 'Completed' | 'Cancelled') => {
+  useEffect(() => {
+    setBookings(initialBookings);
+  }, [initialBookings]);
+
+  const handleStatusChange = async (bookingId: string, status: 'Confirmed' | 'Completed' | 'Cancelled') => {
     setBookings(bookings.map(b => b.id === bookingId ? { ...b, status } : b));
+    try {
+      await updateBookingStatus(bookingId, status);
+    } catch (err) {
+      console.error('Failed to update booking status from admin:', err);
+    }
   };
   
   const filteredBookings = bookings.filter(booking => 

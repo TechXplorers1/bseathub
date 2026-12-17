@@ -23,7 +23,9 @@ export function RecentActivity({ activities }: RecentActivityProps) {
         <CardDescription>Real-time updates on platform activities.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {activities.map(activity => (
+        {activities.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No recent platform activity yet.</p>
+        ) : activities.map(activity => (
           <div key={activity.id} className="flex items-start gap-4">
             <Avatar className="h-9 w-9">
               <AvatarImage src={activity.avatarUrl} alt="Avatar" />

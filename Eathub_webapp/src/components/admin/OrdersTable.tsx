@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { updateOrderStatus } from '@/services/api';
 import {
   Card,
   CardContent,
@@ -37,10 +38,19 @@ type OrderStatus = 'All' | 'Pending' | 'Confirmed' | 'Preparing' | 'Out for Deli
 export function OrdersTable({ orders: initialOrders }: OrdersTableProps) {
   const [orders, setOrders] = useState(initialOrders);
   const [filter, setFilter] = useState<OrderStatus>('All');
-  
-  const handleStatusChange = (orderId: string, status: OrderStatus) => {
+
+  useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
+
+  const handleStatusChange = async (orderId: string, status: OrderStatus) => {
     if (status === 'All') return;
     setOrders(orders.map(o => o.id === orderId ? { ...o, status } : o));
+    try {
+      await updateOrderStatus(orderId, status);
+    } catch (err) {
+      console.error('Failed to update order status from admin:', err);
+    }
   };
   
   const filteredOrders = orders.filter(order => filter === 'All' || order.status === filter);

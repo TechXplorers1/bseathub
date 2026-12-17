@@ -20,7 +20,7 @@ import {
     DialogTitle,
     DialogFooter
 } from '@/components/ui/dialog';
-import { Minus, Plus, Trash2, ShoppingCart, Loader2, MapPin, Home, Navigation, Map, Building2, Globe, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingCart, ShoppingBag, Loader2, MapPin, Home, Navigation, Map, Building2, Globe, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchUserProfile } from '@/services/api';
 import { Input } from '@/components/ui/input';
@@ -40,7 +40,7 @@ export function Cart() {
     } = useCart();
 
     const [step, setStep] = useState<'cart' | 'address'>('cart');
-    const [addressType, setAddressType] = useState<'profile' | 'new'>('profile');
+    const [addressType, setAddressType] = useState<'profile' | 'new' | 'pickup'>('profile');
     const [profileAddress, setProfileAddress] = useState<string>('');
     const [loadingProfile, setLoadingProfile] = useState(false);
     const [isNewAddressModalOpen, setIsNewAddressModalOpen] = useState(false);
@@ -216,7 +216,7 @@ export function Cart() {
                                 defaultValue="profile"
                                 value={addressType}
                                 onValueChange={(val) => {
-                                    setAddressType(val as 'profile' | 'new');
+                                    setAddressType(val as 'profile' | 'new' | 'pickup');
                                     if (val === 'new') {
                                         setIsNewAddressModalOpen(true);
                                     }
@@ -267,6 +267,25 @@ export function Cart() {
                                     </Label>
                                     {addressType === 'new' && <CheckCircle2 className="h-5 w-5 text-primary" />}
                                 </div>
+
+                                <div className={cn(
+                                    "flex items-start space-x-3 space-y-0 rounded-xl border p-4 transition-all hover:bg-muted/50",
+                                    addressType === 'pickup' ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border"
+                                )}>
+                                    <RadioGroupItem value="pickup" id="pickup" className="mt-1" />
+                                    <Label htmlFor="pickup" className="flex-1 font-normal cursor-pointer">
+                                        <div className="flex flex-col gap-1">
+                                            <span className="font-bold flex items-center gap-2">
+                                                <ShoppingBag className="h-4 w-4 text-primary" />
+                                                Self Pickup
+                                            </span>
+                                            <span className="text-sm text-muted-foreground leading-relaxed">
+                                                Collect your order directly from the provider.
+                                            </span>
+                                        </div>
+                                    </Label>
+                                    {addressType === 'pickup' && <CheckCircle2 className="h-5 w-5 text-primary" />}
+                                </div>
                             </RadioGroup>
 
                             {step === 'address' && !isAddressValid() && addressType === 'profile' && profileAddress && (
@@ -310,12 +329,12 @@ export function Cart() {
                     </div>
                     <div className="flex justify-between text-sm font-medium">
                         <span className="text-muted-foreground">Delivery Fee</span>
-                        <span>$25.00</span>
+                        <span>{addressType === 'pickup' ? '$0.00' : '$25.00'}</span>
                     </div>
 
                     <div className="flex justify-between font-black text-xl pt-4 border-t-2 border-dashed border-gray-200 mt-2">
                         <span>Total Amount</span>
-                        <span className="text-orange-600">${(cartTotal * 1.09 + 25).toFixed(2)}</span>
+                        <span className="text-orange-600">${(cartTotal * 1.09 + (addressType === 'pickup' ? 0 : 25)).toFixed(2)}</span>
                     </div>
                 </div>
 
@@ -348,8 +367,16 @@ export function Cart() {
                         <Button
                             size="lg"
                             className="w-full rounded-full h-12 text-base font-bold bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-500/20 transition-all"
-                            onClick={handleCheckout}
-                            disabled={isCheckingOut || (step === 'address' && !isAddressValid())}
+                            onClick={() => {
+                                if (addressType === 'pickup') {
+                                    checkout('Self Pickup');
+                                } else if (addressType === 'new' && isAddressValid()) {
+                                    checkout(`${newAddress.houseNumber}, ${newAddress.street}, ${newAddress.area}, ${newAddress.city}, ${newAddress.state}, ${newAddress.country}`);
+                                } else {
+                                    checkout(profileAddress);
+                                }
+                            }}
+                            disabled={isCheckingOut || (step === 'address' && addressType !== 'pickup' && !isAddressValid())}
                         >
                             {isCheckingOut ? (
                                 <>
@@ -357,7 +384,7 @@ export function Cart() {
                                     Placing Order...
                                 </>
                             ) : (
-                                `Confirm & Pay $${(cartTotal * 1.09 + 25).toFixed(2)}`
+                                `Confirm & Pay $${(cartTotal * 1.09 + (addressType === 'pickup' ? 0 : 25)).toFixed(2)}`
                             )}
                         </Button>
                     )}

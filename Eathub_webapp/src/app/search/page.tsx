@@ -8,6 +8,7 @@ import { ChefCard } from '@/components/home/ChefCard';
 import { useRestaurants } from '@/context/RestaurantProvider';
 import type { Restaurant } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
+import { filterOutOwnProviders } from '@/lib/self-filter';
 
 function SearchResults() {
     const { restaurants: allRestaurantsData, homeFoods: allHomeFoodsData, loading } = useRestaurants();
@@ -24,20 +25,21 @@ function SearchResults() {
 
     const lowercasedQuery = query.toLowerCase();
 
-    const filteredRestaurants = allRestaurantsData.filter((restaurant: Restaurant) =>
+    const filteredRestaurants = filterOutOwnProviders(allRestaurantsData).filter((restaurant: Restaurant) =>
         restaurant.name.toLowerCase().includes(lowercasedQuery) ||
         restaurant.cuisine?.toLowerCase().includes(lowercasedQuery) ||
         restaurant.categories?.some((cat: string) => cat.toLowerCase().includes(lowercasedQuery))
     );
 
-    const filteredHomeFoods = allHomeFoodsData.filter((restaurant: Restaurant) =>
+    const visibleHomeFoods = filterOutOwnProviders(allHomeFoodsData);
+    const filteredHomeFoods = visibleHomeFoods.filter((restaurant: Restaurant) =>
         restaurant.name.toLowerCase().includes(lowercasedQuery) ||
         restaurant.cuisine?.toLowerCase().includes(lowercasedQuery) ||
         restaurant.categories?.some((cat: string) => cat.toLowerCase().includes(lowercasedQuery))
     );
 
     // Derive Chefs from Home Food providers
-    const chefs = allHomeFoodsData.map((food: Restaurant) => ({
+    const chefs = visibleHomeFoods.map((food: Restaurant) => ({
         name: food.name.split("'s")[0],
         specialty: food.cuisine || "Home-made",
         avatarUrl: food.imageId ? food.imageId : `https://i.pravatar.cc/150?u=${food.id}`,

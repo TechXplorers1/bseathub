@@ -9,6 +9,7 @@ import com.eathub.common.dto.HomeFoodResponseDTO;
 import com.eathub.common.dto.MenuItemDTO;
 import com.eathub.common.service.RestaurantService;
 import com.eathub.common.service.HomeFoodService;
+import com.eathub.common.service.DataMigrationService;
 import com.eathub.common.repository.MenuItemRepository;
 import com.eathub.common.repository.ChefRepository;
 import com.eathub.common.repository.RestaurantRepository;
@@ -117,7 +118,7 @@ public class DiscoveryController {
         try {
             // Fetch all providers via service DTOs (already flattened with address fields)
             List<Map<String, Object>> restaurants = new ArrayList<>();
-            restaurantRepository.findAllWithDetails().forEach(r -> {
+            restaurantRepository.findAllForDiscovery().forEach(r -> {
                 Map<String, Object> item = new HashMap<>();
                 item.put("id", r.getId());
                 item.put("name", r.getName());
@@ -129,11 +130,18 @@ public class DiscoveryController {
                 item.put("avgDeliveryTime", r.getAvgDeliveryTime());
                 item.put("isOpen", r.getIsOpen());
                 Double provLat = null, provLng = null;
+                String city = null;
                 if (r.getAddress() != null) {
                     provLat = r.getAddress().getLatitude();
                     provLng = r.getAddress().getLongitude();
-                    item.put("city", r.getAddress().getCity());
+                    city = r.getAddress().getCity();
+                    item.put("city", city);
                     item.put("addressLine1", r.getAddress().getAddressLine1());
+                }
+                if (provLat == null || provLng == null) {
+                    double[] fallback = DataMigrationService.resolveCityCoordinates(city, r.getId() != null ? r.getId().hashCode() : 0);
+                    provLat = fallback[0];
+                    provLng = fallback[1];
                 }
                 item.put("latitude", provLat);
                 item.put("longitude", provLng);
@@ -143,16 +151,8 @@ public class DiscoveryController {
                 Double dist = (provLat != null && provLng != null) ? haversine(lat, lng, provLat, provLng) : null;
                 item.put("distanceKm", dist);
 
-                // If a specific low radius is provided (distance filter active), exclude null coordinates
-                if (radius < 50) {
-                    if (dist != null && dist <= radius) {
-                        restaurants.add(item);
-                    }
-                } else {
-                    // Default view: include everyone (null distance at end)
-                    if (dist == null || dist <= radius) {
-                        restaurants.add(item);
-                    }
+                if (dist != null && dist <= radius) {
+                    restaurants.add(item);
                 }
             });
             restaurants.sort(Comparator.comparingDouble(m -> {
@@ -161,7 +161,7 @@ public class DiscoveryController {
             }));
 
             List<Map<String, Object>> homeFoods = new ArrayList<>();
-            homeFoodRepository.findAllWithDetails().forEach(p -> {
+            homeFoodRepository.findAllForDiscovery().forEach(p -> {
                 Map<String, Object> item = new HashMap<>();
                 item.put("id", p.getId());
                 item.put("name", p.getBrandName());
@@ -173,11 +173,18 @@ public class DiscoveryController {
                 item.put("avgDeliveryTime", p.getAvgDeliveryTime());
                 item.put("isOpen", p.getIsActive());
                 Double provLat = null, provLng = null;
+                String city = null;
                 if (p.getAddress() != null) {
                     provLat = p.getAddress().getLatitude();
                     provLng = p.getAddress().getLongitude();
-                    item.put("city", p.getAddress().getCity());
+                    city = p.getAddress().getCity();
+                    item.put("city", city);
                     item.put("addressLine1", p.getAddress().getAddressLine1());
+                }
+                if (provLat == null || provLng == null) {
+                    double[] fallback = DataMigrationService.resolveCityCoordinates(city, p.getId() != null ? p.getId().hashCode() : 0);
+                    provLat = fallback[0];
+                    provLng = fallback[1];
                 }
                 item.put("latitude", provLat);
                 item.put("longitude", provLng);
@@ -187,16 +194,8 @@ public class DiscoveryController {
                 Double dist = (provLat != null && provLng != null) ? haversine(lat, lng, provLat, provLng) : null;
                 item.put("distanceKm", dist);
 
-                // If a specific low radius is provided (distance filter active), exclude null coordinates
-                if (radius < 50) {
-                    if (dist != null && dist <= radius) {
-                        homeFoods.add(item);
-                    }
-                } else {
-                    // Default view: include everyone (null distance at end)
-                    if (dist == null || dist <= radius) {
-                        homeFoods.add(item);
-                    }
+                if (dist != null && dist <= radius) {
+                    homeFoods.add(item);
                 }
             });
             homeFoods.sort(Comparator.comparingDouble(m -> {
@@ -205,7 +204,7 @@ public class DiscoveryController {
             }));
 
             List<Map<String, Object>> chefs = new ArrayList<>();
-            chefRepository.findAllWithDetails().forEach(c -> {
+            chefRepository.findAllForDiscovery().forEach(c -> {
                 Map<String, Object> item = new HashMap<>();
                 item.put("id", c.getId());
                 item.put("name", c.getName());
@@ -215,10 +214,17 @@ public class DiscoveryController {
                 item.put("rating", c.getRating());
                 item.put("avatarUrl", c.getAvatarUrl());
                 Double provLat = null, provLng = null;
+                String city = null;
                 if (c.getAddress() != null) {
                     provLat = c.getAddress().getLatitude();
                     provLng = c.getAddress().getLongitude();
-                    item.put("city", c.getAddress().getCity());
+                    city = c.getAddress().getCity();
+                    item.put("city", city);
+                }
+                if (provLat == null || provLng == null) {
+                    double[] fallback = DataMigrationService.resolveCityCoordinates(city, c.getId() != null ? c.getId().hashCode() : 0);
+                    provLat = fallback[0];
+                    provLng = fallback[1];
                 }
                 item.put("latitude", provLat);
                 item.put("longitude", provLng);
@@ -228,16 +234,8 @@ public class DiscoveryController {
                 Double dist = (provLat != null && provLng != null) ? haversine(lat, lng, provLat, provLng) : null;
                 item.put("distanceKm", dist);
                 
-                // If a specific low radius is provided (distance filter active), exclude null coordinates
-                if (radius < 50) {
-                    if (dist != null && dist <= radius) {
-                        chefs.add(item);
-                    }
-                } else {
-                    // Default view: include everyone (null distance at end)
-                    if (dist == null || dist <= radius) {
-                        chefs.add(item);
-                    }
+                if (dist != null && dist <= radius) {
+                    chefs.add(item);
                 }
             });
             chefs.sort(Comparator.comparingDouble(m -> {

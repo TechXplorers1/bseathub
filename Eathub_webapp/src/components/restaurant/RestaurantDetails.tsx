@@ -63,9 +63,20 @@ export function RestaurantDetails({
   const [selectedItem, setSelectedItem] = React.useState<MenuItemType | null>(null);
   const [categoryFilter, setCategoryFilter] = React.useState<CategoryFilterKey>('all');
   const [searchTerm, setSearchTerm] = React.useState('');
-  const [menu, setMenu] = React.useState<MenuCategory[]>(() => filterInStockCategories(restaurant.menu || []));
+  const initialMenu = React.useMemo(() => {
+    const raw = restaurant.menu || (restaurant as any).menuCategories || [];
+    return filterInStockCategories(raw);
+  }, [restaurant]);
+  const [menu, setMenu] = React.useState<MenuCategory[]>(initialMenu);
   const [loadingMenu, setLoadingMenu] = React.useState(false);
   const [hasFetchedMenu, setHasFetchedMenu] = React.useState(false);
+
+  React.useEffect(() => {
+    const raw = restaurant.menu || (restaurant as any).menuCategories;
+    if (raw && raw.length > 0) {
+      setMenu(filterInStockCategories(raw));
+    }
+  }, [restaurant.menu, (restaurant as any).menuCategories]);
 
   const { searchQuery, setLocalItems } = useHeader();
   const searchSectionRef = React.useRef<HTMLDivElement>(null);
@@ -150,22 +161,34 @@ export function RestaurantDetails({
   }, [nonEmptyMenu, categoryFilter, searchTerm, searchQuery]);
 
   const menuCategories = nonEmptyMenu.map(c => c.title);
-  const featuredItems = filteredMenu.flatMap(c => c.items).slice(0, 3);
+  // Only display items explicitly marked as featured/special by the restaurant or chef
+  const featuredItems = filteredMenu
+    .flatMap(c => c.items)
+    .filter(item => Boolean(item.isSpecial));
+
+  const offeredItems = React.useMemo(() => {
+    return filteredMenu.flatMap(c => c.items).filter(item => Boolean(item.isOnOffer));
+  }, [filteredMenu]);
 
   const filterButtons = availableFilterKeys.map(key => ({ key, label: key === 'all' ? 'All' : key }));
 
   const leftColumnClass = cn(
-    'lg:col-span-1 lg:pr-4',
-    heroOutOfView
-      ? 'lg:border-r lg:sticky lg:top-24 self-start'
-      : ''
+    'lg:w-[280px] xl:w-[320px] shrink-0',
+    'lg:sticky lg:top-[76px] lg:h-[calc(100vh-85px)] lg:overflow-y-auto overscroll-contain lg:pr-4 lg:border-r custom-sidebar-scroll'
   );
 
   const rightColumnClass = cn(
-    'lg:col-span-8 xl:col-span-9'
+    'flex-1 min-w-0 lg:pl-6'
   );
 
-  const scrollStyle = `.no-scrollbar::-webkit-scrollbar { display: none; } .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }`;
+  const scrollStyle = `
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .custom-sidebar-scroll::-webkit-scrollbar { width: 5px; }
+    .custom-sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-sidebar-scroll::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 9999px; }
+    .custom-sidebar-scroll::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+  `;
 
   if (chefName) {
     return (
@@ -176,17 +199,17 @@ export function RestaurantDetails({
         </div>
         <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 lg:gap-8 lg:pt-6">
-            <div className={cn(leftColumnClass, "lg:col-span-4 xl:col-span-3")}>
+            <aside className={cn(leftColumnClass, "lg:col-span-4 xl:col-span-3")}>
               <RestaurantInfo restaurant={restaurant} displayName={displayName} isChefPage={true} />
               <Separator className="my-3" /><MenuNav menuCategories={[]} hasChef={true} />
-            </div>
-            <div className={cn(rightColumnClass, "lg:col-span-8 xl:col-span-9")}>
+            </aside>
+            <main className={cn(rightColumnClass, "lg:col-span-8 xl:col-span-9")}>
               <ChefAbout restaurant={restaurant} chefName={displayName} />
               <Separator className="my-5" /><ChefCuisineSpecialties cuisines={[restaurant.cuisine, ...restaurant.categories]} />
               <Separator className="my-5" /><div id="signature-dishes"><ChefGallery /></div>
               <Separator className="my-5" /><ReviewsSection targetId={restaurant.id} type="Chef" />
               <Separator className="my-5" /><BookChef chefName={displayName} chefId={restaurant.id} />
-            </div>
+            </main>
           </div>
         </div>
       </div>
@@ -201,12 +224,12 @@ export function RestaurantDetails({
       </div>
       <div className="w-full px-0 sm:px-6 lg:px-8">
         <div className="flex flex-col lg:flex-row gap-0 lg:pt-6">
-          <div className={cn(leftColumnClass, "lg:w-[280px] xl:w-[320px] shrink-0")}>
+          <aside className={leftColumnClass}>
             <RestaurantInfo restaurant={restaurant} displayName={displayName} />
             <Separator className="my-3" />
             <MenuNav menuCategories={menuCategories} hasChef={false} />
-          </div>
-          <div className={cn(rightColumnClass, "flex-1 min-w-0")}>
+          </aside>
+          <main className={rightColumnClass}>
             <div ref={searchSectionRef} className="pt-3 pb-2 border-b px-4 sm:px-0">
               <div className="flex flex-col gap-2">
                 <div className="flex flex-col sm:flex-row justify-between items-center gap-3">
@@ -243,7 +266,9 @@ export function RestaurantDetails({
                 )}
               </div>
             </div>
-            <section id="deals-and-discounts" className="mt-2 px-4 sm:px-0 scroll-mt-28"><DealsAndDiscounts /></section>
+            <section id="deals-and-discounts" className="mt-2 px-4 sm:px-0 scroll-mt-28">
+              <DealsAndDiscounts offeredItems={offeredItems} onItemClick={handleItemClick} />
+            </section>
             <Separator className="my-5" />
             {featuredItems.length > 0 && (
               <section id="featured-items" className="scroll-mt-28"><FeaturedItems items={featuredItems} onItemClick={handleItemClick} /><Separator className="my-5" /></section>
@@ -273,7 +298,7 @@ export function RestaurantDetails({
               <ReviewsSection targetId={restaurant.id} type={(restaurant.type?.toLowerCase() === 'home-food' || restaurant.type?.toLowerCase() === 'homefood') ? 'HomeFood' : 'Restaurant'} />
             </section>
             <Separator className="my-5" />
-          </div>
+          </main>
         </div>
       </div>
       {selectedItem && (

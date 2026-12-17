@@ -12,7 +12,6 @@ import {
     Globe,
     Navigation,
     Map,
-    Search,
     Save,
     Loader2,
     ArrowLeft,
@@ -25,14 +24,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import { PhoneNumberInput } from '@/components/ui/phone-number-input';
+import { fetchUserProfile, getValidToken, updateProfile } from '@/services/api';
 import {
-    Popover,
-    PopoverContent,
-    PopoverTrigger
-} from "@/components/ui/popover";
-import { countries } from '@/constants/countries';
-import { fetchUserProfile, updateProfile } from '@/services/api';
-import { isValidPhoneNumber } from 'libphonenumber-js';
+    buildFullPhoneNumber,
+    DEFAULT_COUNTRY_CODE,
+    isValidMobileForCountry,
+    splitPhoneNumber,
+} from '@/lib/phone-utils';
 
 export default function ProfilePage() {
     const [loading, setLoading] = useState(true);
@@ -43,7 +42,7 @@ export default function ProfilePage() {
         lastName: '',
         email: '',
         mobile: '',
-        countryCode: '+91',
+        countryCode: DEFAULT_COUNTRY_CODE,
         houseNumber: '',
         street: '',
         area: '',
@@ -53,16 +52,19 @@ export default function ProfilePage() {
         avatarUrl: ''
     });
 
-    const [countrySearch, setCountrySearch] = useState('');
-    const [isCountrySelectOpen, setIsCountrySelectOpen] = useState(false);
     const { toast } = useToast();
     const router = useRouter();
 
     useEffect(() => {
         const loadData = async () => {
             try {
-                const token = localStorage.getItem('token');
+                const token = getValidToken();
                 if (!token) {
+                    toast({
+                        variant: "destructive",
+                        title: "Session Expired",
+                        description: "Please sign in again to manage your profile.",
+                    });
                     router.push('/login');
                     return;
                 }
@@ -77,29 +79,14 @@ export default function ProfilePage() {
                     lName = parts.slice(1).join(' ');
                 }
 
-                // Better mobile/country code extraction
-                const fullMobile = data.mobileNumber || '';
-                let foundCode = data.countryCode || '';
-                let subscriberNumber = data.mobile || '';
-
-                if (!foundCode || !subscriberNumber) {
-                    // Try to extract from mobileNumber string
-                    const sortedCountries = [...countries].sort((a, b) => b.code.length - a.code.length);
-                    for (const c of sortedCountries) {
-                        if (fullMobile.startsWith(c.code)) {
-                            foundCode = c.code;
-                            subscriberNumber = fullMobile.substring(c.code.length);
-                            break;
-                        }
-                    }
-                }
+                const parsedPhone = splitPhoneNumber(data.mobileNumber || data.mobile, data.countryCode);
 
                 setForm({
                     firstName: fName,
                     lastName: lName,
                     email: data.email || '',
-                    mobile: subscriberNumber || fullMobile.replace(/^\+\d+/, '') || '',
-                    countryCode: foundCode || fullMobile.match(/^\+\d+/)?.[0] || '+91',
+                    mobile: parsedPhone.mobileNumber,
+                    countryCode: parsedPhone.countryCode,
                     houseNumber: data.houseNumber || '',
                     street: data.street || '',
                     area: data.area || '',
@@ -114,9 +101,18 @@ export default function ProfilePage() {
                     localStorage.setItem('userAvatar', data.avatarUrl);
                     window.dispatchEvent(new Event('auth-change'));
                 }
-            } catch (error) {
+            } catch (error: any) {
                 console.error("Error loading profile:", error);
-                // If fetch fails, try to populate from localStorage or just keep empty
+                if (error?.status === 401) {
+                    toast({
+                        variant: "destructive",
+                        title: "Session Expired",
+                        description: "Your session has expired. Please sign in again.",
+                    });
+                    router.push('/login');
+                    return;
+                }
+                // If non-auth fetch fails, try to populate from localStorage or just keep empty
                 const email = localStorage.getItem('userEmail');
                 if (email) setForm(prev => ({ ...prev, email }));
             } finally {
@@ -145,9 +141,9 @@ export default function ProfilePage() {
         if (!form.state.trim()) newErrors.state = "State is required";
         if (!form.country.trim()) newErrors.country = "Country is required";
 
-        const fullNumber = `${form.countryCode}${form.mobile}`;
-        if (form.mobile.trim() && !isValidPhoneNumber(fullNumber)) {
-            newErrors.mobile = "Please enter a valid mobile number";
+        const fullNumber = buildFullPhoneNumber(form.countryCode, form.mobile);
+        if (form.mobile.trim() && !isValidMobileForCountry(form.countryCode, form.mobile)) {
+            newErrors.mobile = "Please enter a valid mobile number for the selected country";
         }
 
         if (Object.keys(newErrors).length > 0) {
@@ -187,20 +183,16 @@ export default function ProfilePage() {
         } catch (error: any) {
             toast({
                 variant: "destructive",
-                title: "Update Failed",
+                title: error?.status === 401 ? "Session Expired" : "Update Failed",
                 description: error.message || "Something went wrong while saving.",
             });
+            if (error?.status === 401) {
+                router.push('/login');
+            }
         } finally {
             setSaving(false);
         }
     };
-
-    const filteredCountries = countries.filter(c =>
-        c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
-        c.code.includes(countrySearch)
-    );
-
-    const selectedCountry = countries.find(c => c.code === form.countryCode) || countries.find(c => c.name === 'India') || countries[0];
 
     if (loading) {
         return (
@@ -289,71 +281,28 @@ export default function ProfilePage() {
                                     <Input name="lastName" value={form.lastName} onChange={handleChange} placeholder="Doe" className={cn(errors.lastName && "border-red-500 focus-visible:ring-red-500")} />
                                     {errors.lastName && <p className="text-xs text-red-500 font-medium">{errors.lastName}</p>}
                                 </div>
-                                <div className="space-y-2">
+                                <div className="sm:col-span-2 space-y-2">
                                     <Label>Email Address</Label>
                                     <Input name="email" value={form.email} disabled className="bg-muted cursor-not-allowed" />
                                     <p className="text-[10px] text-muted-foreground">Email cannot be changed.</p>
                                 </div>
-                                <div className="space-y-2">
+                                <div className="sm:col-span-2 space-y-2">
                                     <Label>Mobile Number <span className="text-red-500">*</span></Label>
-                                    <div className="flex gap-2">
-                                        <Popover open={isCountrySelectOpen} onOpenChange={setIsCountrySelectOpen}>
-                                            <PopoverTrigger asChild>
-                                                <Button
-                                                    variant="outline"
-                                                    role="combobox"
-                                                    className="w-[90px] h-10 px-2 justify-between font-normal text-xs"
-                                                >
-                                                    <span className="flex items-center gap-1 overflow-hidden">
-                                                        <span>{selectedCountry?.flag}</span>
-                                                        <span>{form.countryCode}</span>
-                                                    </span>
-                                                </Button>
-                                            </PopoverTrigger>
-                                            <PopoverContent className="w-[200px] p-0 shadow-2xl" align="start">
-                                                <div className="flex items-center border-b px-3 py-2">
-                                                    <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
-                                                    <input
-                                                        className="flex h-8 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
-                                                        placeholder="Search country..."
-                                                        value={countrySearch}
-                                                        onChange={(e) => setCountrySearch(e.target.value)}
-                                                    />
-                                                </div>
-                                                <div className="max-h-[250px] overflow-y-auto no-scrollbar py-1">
-                                                    {filteredCountries.map((c) => (
-                                                        <button
-                                                            key={`${c.name}-${c.code}`}
-                                                            type="button"
-                                                            className="flex w-full items-center gap-2 px-3 py-2 text-xs hover:bg-primary/5 transition-colors text-left"
-                                                            onClick={() => {
-                                                                setForm({ ...form, countryCode: c.code, country: c.name });
-                                                                setIsCountrySelectOpen(false);
-                                                                setCountrySearch('');
-                                                            }}
-                                                        >
-                                                            <span>{c.flag}</span>
-                                                            <span className="flex-1 truncate">{c.name}</span>
-                                                            <span className="text-muted-foreground">{c.code}</span>
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </PopoverContent>
-                                        </Popover>
-                                        <Input
-                                            name="mobile"
-                                            value={form.mobile}
-                                            onChange={(e) => {
-                                                const numericValue = e.target.value.replace(/\D/g, '');
-                                                handleChange({
-                                                    target: { name: 'mobile', value: numericValue }
-                                                } as any);
-                                            }}
-                                            placeholder="9876543210"
-                                            className={cn("flex-1", errors.mobile && "border-red-500 focus-visible:ring-red-500")}
-                                            inputMode="numeric"
-                                        />
-                                    </div>
+                                    <PhoneNumberInput
+                                        name="mobile"
+                                        countryCode={form.countryCode}
+                                        countryName={form.country}
+                                        onCountryCodeChange={(code, c) =>
+                                            setForm(prev => ({ ...prev, countryCode: code, country: c.name }))
+                                        }
+                                        value={form.mobile}
+                                        onValueChange={(digits) =>
+                                            handleChange({
+                                                target: { name: 'mobile', value: digits }
+                                            } as any)
+                                        }
+                                        error={Boolean(errors.mobile)}
+                                    />
                                     {errors.mobile && <p className="text-xs text-red-500 font-medium">{errors.mobile}</p>}
                                 </div>
                             </CardContent>

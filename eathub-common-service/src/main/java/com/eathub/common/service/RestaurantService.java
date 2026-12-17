@@ -140,6 +140,12 @@ public class RestaurantService {
         if (dto.getLongitude() != null)
             addr.setLongitude(dto.getLongitude());
 
+        if (addr.getLatitude() == null || addr.getLongitude() == null) {
+            double[] coords = DataMigrationService.resolveCityCoordinates(addr.getCity(), r.getId() != null ? r.getId().hashCode() : 0);
+            addr.setLatitude(coords[0]);
+            addr.setLongitude(coords[1]);
+        }
+
         addressRepository.save(addr);
         return mapToResponseDTO(r);
     }

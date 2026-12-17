@@ -41,7 +41,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const [locationError, setLocationError] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
 
-  const requestLocation = () => {
+  const detectLocation = (interactive: boolean) => {
     if (!navigator.geolocation) {
       setLocationError('Geolocation not supported');
       setLocation('Location unavailable');
@@ -88,19 +88,30 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         setIsLocating(false);
         if (err.code === 1) { // PERMISSION_DENIED
           setLocationError('Location access was denied. Please enable it in your browser settings.');
-          alert('Location access was denied. Please enable it in your browser settings to use this feature.');
+          if (interactive) {
+            alert('Location access was denied. Please enable it in your browser settings to use this feature.');
+          }
         } else {
           setLocationError(err.message);
         }
         setLocation('Location unavailable');
       },
-      { timeout: 10000, enableHighAccuracy: true }
+      interactive
+        ? { timeout: 10000, enableHighAccuracy: true }
+        : { timeout: 4000, enableHighAccuracy: false, maximumAge: 300000 }
     );
   };
 
-  // Auto-request on mount
+  const requestLocation = () => detectLocation(true);
+
+  // Skip forced GPS/external HTTP call if cached location & coords are already stored
   useEffect(() => {
-    requestLocation();
+    const savedLocation = localStorage.getItem('userLocation');
+    const savedCoords = localStorage.getItem('userCoords');
+    if (savedLocation && savedCoords) {
+      return;
+    }
+    detectLocation(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

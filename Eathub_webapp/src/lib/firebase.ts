@@ -51,9 +51,15 @@ export const requestForToken = async () => {
 };
 
 export const onMessageListener = (callback: (payload: any) => void) => {
-  const messaging = getMessaging(app);
-  return onMessage(messaging, (payload) => {
-    console.log("Real-time Message received:", payload);
-    callback(payload);
-  });
+  if (typeof window === 'undefined') return () => {};
+  try {
+    const messaging = getMessaging(app);
+    return onMessage(messaging, (payload) => {
+      console.log("Real-time Message received:", payload);
+      callback(payload);
+    });
+  } catch (err) {
+    console.warn("Firebase messaging not available or supported in this browser:", err);
+    return () => {};
+  }
 };

@@ -33,7 +33,7 @@ const navItems = [
 
 const accountItems = [
   { href: '/chef-dashboard/settings', icon: Settings, label: 'Profile & Settings' },
-  { href: '#', icon: LifeBuoy, label: 'Support' },
+  { href: '/chef-dashboard/support', icon: LifeBuoy, label: 'Support' },
   { href: '#', icon: LogOut, label: 'Logout' },
 ];
 

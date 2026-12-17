@@ -7,7 +7,6 @@ import { useToast } from '@/hooks/use-toast';
 import { createOrder, fetchUserProfile, createRazorpayOrder, updateOrderPaymentStatus } from '@/services/api';
 import { useRouter } from 'next/navigation';
 import { loadRazorpay } from '@/lib/razorpay';
-import { requestForToken, onMessageListener } from '@/lib/firebase';
 import { isItemInStock } from '@/lib/stock-utils';
 
 interface CartContextType {
@@ -83,10 +82,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     // MULTI-VENDOR SUPPORT: We no longer block different restaurants.
     // We just ensure the item has the provider info attached.
     const itemWithProvider = {
-        ...item,
-        providerId: provider.id,
-        providerName: provider.name,
-        providerType: provider.type.toLowerCase() as any
+      ...item,
+      providerId: provider.id,
+      providerName: provider.name,
+      providerType: provider.type.toLowerCase() as any
     };
 
     setCartItems((prevItems) => {
@@ -114,7 +113,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const clearAndAddToCart = (item: MenuItem, provider: { id: string; type: 'Restaurant' | 'HomeFood'; name: string }) => {
     clearCart();
     setTimeout(() => {
-        addToCart(item, provider);
+      addToCart(item, provider);
     }, 10);
   };
 
@@ -147,22 +146,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const checkout = async (customAddress?: string) => {
     const activeProvider = providerInfo || (cartItems.length > 0 && cartItems[0].providerId ? {
-        id: cartItems[0].providerId as string,
-        type: (cartItems[0].providerType === 'home-food' ? 'HomeFood' : 'Restaurant') as 'HomeFood' | 'Restaurant',
-        name: cartItems[0].providerName as string
+      id: cartItems[0].providerId as string,
+      type: (cartItems[0].providerType === 'home-food' ? 'HomeFood' : 'Restaurant') as 'HomeFood' | 'Restaurant',
+      name: cartItems[0].providerName as string
     } : null);
 
     if (cartItems.length === 0 || !activeProvider) {
-        console.warn('Checkout failed: Missing cart items or provider info', { cartItems, providerInfo, activeProvider });
-        return;
+      console.warn('Checkout failed: Missing cart items or provider info', { cartItems, providerInfo, activeProvider });
+      return;
     }
 
     setIsCheckingOut(true);
     try {
       // 1. Get user profile for ID and Address
       const userProfile = await fetchUserProfile();
-
       const profileAddress = `${userProfile.houseNumber}, ${userProfile.street}, ${userProfile.area}, ${userProfile.city}, ${userProfile.state}, ${userProfile.country}`;
+      const isPickup = customAddress === 'Self Pickup';
       const finalAddress = customAddress || profileAddress;
 
       const orderItems: OrderItemRequest[] = cartItems.map(item => ({
@@ -176,7 +175,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
       const subtotal = cartTotal;
       const tax = subtotal * 0.05; // 5% tax
-      const deliveryFee = 25.00;
+      const deliveryFee = isPickup ? 0.00 : 25.00;
       const platformFee = Math.round(subtotal * 0.04); // 4% platform fee
       const discount = 0.00;
       const totalAmount = subtotal + tax + deliveryFee + platformFee - discount;
@@ -200,69 +199,69 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
       // --- INTEGRATING RAZORPAY IMMEDIATELY AFTER CHECKOUT ---
       try {
-          const isLoaded = await loadRazorpay();
-          if (!isLoaded) throw new Error('Razorpay SDK failed to load');
+        const isLoaded = await loadRazorpay();
+        if (!isLoaded) throw new Error('Razorpay SDK failed to load');
 
-          // Only create the Razorpay session object first, NOT the database order
-          const rzpOrder = await createRazorpayOrder(totalAmount);
+        // Only create the Razorpay session object first, NOT the database order
+        const rzpOrder = await createRazorpayOrder(totalAmount);
 
-          const rzpOptions = {
-              key: "rzp_test_SYC9m4DXT1gjeY",
-              amount: rzpOrder.amount,
-              currency: rzpOrder.currency,
-              name: 'EatHub',
-              description: `Payment for EatHub Order`,
-              order_id: rzpOrder.id,
-              handler: async (response: any) => {
-                  try {
-                      // NOW create backend order as Paid since the gateway returned success
-                      orderPayload.paymentStatus = 'Paid';
-                      const backendOrder = await createOrder(orderPayload);
+        const rzpOptions = {
+          key: "rzp_test_SYC9m4DXT1gjeY",
+          amount: rzpOrder.amount,
+          currency: rzpOrder.currency,
+          name: 'EatHub',
+          description: `Payment for EatHub Order`,
+          order_id: rzpOrder.id,
+          handler: async (response: any) => {
+            try {
+              // NOW create backend order as Paid since the gateway returned success
+              orderPayload.paymentStatus = 'Paid';
+              const backendOrder = await createOrder(orderPayload);
 
-                      toast({
-                          title: 'Payment Successful!',
-                          description: 'Your order is confirmed and sent to the kitchen.',
-                      });
-                      clearCart();
-                      router.push(`/track-order?orderId=${backendOrder.id}`);
-                  } catch (e) {
-                      console.error("Failed to create backend order after payment", e);
-                      setIsCheckingOut(false);
-                      toast({
-                          variant: 'destructive',
-                          title: 'System Error',
-                          description: 'Payment successful, but order creation failed. Please contact support.',
-                      });
-                  }
-              },
-              prefill: {
-                  name: userProfile?.name || 'EatHub Customer',
-                  email: userProfile?.email || 'customer@example.com',
-                  contact: userProfile?.mobileNumber || '9999999999'
-              },
-              theme: { color: '#ef4444' },
-              modal: {
-                    ondismiss: function() {
-                        setIsCheckingOut(false);
-                        toast({
-                            variant: 'destructive',
-                            title: 'Payment Cancelled',
-                            description: 'Your order has not been placed. Please complete payment to order.',
-                        });
-                    }
-              }
-          };
+              toast({
+                title: 'Payment Successful!',
+                description: 'Your order is confirmed and sent to the kitchen.',
+              });
+              clearCart();
+              router.push(`/track-order?orderId=${backendOrder.id}`);
+            } catch (e) {
+              console.error("Failed to create backend order after payment", e);
+              setIsCheckingOut(false);
+              toast({
+                variant: 'destructive',
+                title: 'System Error',
+                description: 'Payment successful, but order creation failed. Please contact support.',
+              });
+            }
+          },
+          prefill: {
+            name: userProfile?.name || 'EatHub Customer',
+            email: userProfile?.email || 'customer@example.com',
+            contact: userProfile?.mobileNumber || '9999999999'
+          },
+          theme: { color: '#ef4444' },
+          modal: {
+            ondismiss: function () {
+              setIsCheckingOut(false);
+              toast({
+                variant: 'destructive',
+                title: 'Payment Cancelled',
+                description: 'Your order has not been placed. Please complete payment to order.',
+              });
+            }
+          }
+        };
 
-          const razorpay = new (window as any).Razorpay(rzpOptions);
-          razorpay.open();
+        const razorpay = new (window as any).Razorpay(rzpOptions);
+        razorpay.open();
       } catch (rzpErr) {
-          console.error("Razorpay initiation failed", rzpErr);
-          setIsCheckingOut(false);
-          toast({
-              variant: 'destructive',
-              title: 'Checkout Failed',
-              description: 'Something went wrong with the payment gateway.',
-          });
+        console.error("Razorpay initiation failed", rzpErr);
+        setIsCheckingOut(false);
+        toast({
+          variant: 'destructive',
+          title: 'Checkout Failed',
+          description: 'Something went wrong with the payment gateway.',
+        });
       }
 
     } catch (error: any) {

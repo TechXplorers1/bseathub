@@ -18,4 +18,7 @@ public interface HomeFoodProviderRepository extends JpaRepository<HomeFoodProvid
 
     @Query("SELECT h FROM HomeFoodProvider h LEFT JOIN FETCH h.address LEFT JOIN FETCH h.legalProfile")
     List<HomeFoodProvider> findAllWithDetails();
+
+    @Query("SELECT h FROM HomeFoodProvider h LEFT JOIN FETCH h.address LEFT JOIN FETCH h.owner")
+    List<HomeFoodProvider> findAllForDiscovery();
 }

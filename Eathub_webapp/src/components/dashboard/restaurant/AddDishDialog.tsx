@@ -38,6 +38,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { CategorySelectField } from '@/components/dashboard/CategorySelectField';
 
 const CATEGORIES = [
   "American", "Asian", "BBQ", "Bakery", "Banh Mi", "Bowls", "Bread", "Breakfast",
@@ -57,7 +58,7 @@ const dishSchema = z.object({
   name: z.string().min(3, 'Dish name must be at least 3 characters long.'),
   description: z.string().min(10, 'Description must be at least 10 characters long.'),
   price: z.coerce.number().min(0.01, 'Price must be a positive number.'),
-  category: z.string().min(1, 'Category is required.'),
+  category: z.string().trim().min(1, 'Category is required.'),
   imageUrl: z.string().optional(),
   isSpecial: z.boolean().default(false),
   status: z.enum(['Available', 'Out of Stock']).default('Available'),
@@ -65,38 +66,52 @@ const dishSchema = z.object({
 
 export type DishFormValues = z.infer<typeof dishSchema>;
 
+const EMPTY_DISH_VALUES: DishFormValues = {
+  name: '',
+  description: '',
+  price: 0,
+  category: '',
+  imageUrl: '',
+  isSpecial: false,
+  status: 'Available',
+};
+
 
 interface AddDishDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onAddDish: (data: DishFormValues) => void;
   defaultValues?: DishFormValues;
+  existingCategories?: string[];
 }
 
-export function AddDishDialog({ isOpen, onClose, onAddDish, defaultValues }: AddDishDialogProps) {
+export function AddDishDialog({ isOpen, onClose, onAddDish, defaultValues, existingCategories = [] }: AddDishDialogProps) {
   const { toast } = useToast();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const cameraInputRef = React.useRef<HTMLInputElement>(null);
 
+  const clearFileInputs = React.useCallback(() => {
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+  }, []);
+
   const form = useForm<DishFormValues>({
     resolver: zodResolver(dishSchema),
-    defaultValues: defaultValues || {
-      name: '',
-      description: '',
-      price: 0,
-      category: '',
-      imageUrl: '',
-      isSpecial: false,
-      status: 'Available',
-    },
+    defaultValues: defaultValues || EMPTY_DISH_VALUES,
   });
   const [imagePreview, setImagePreview] = React.useState<string | null>(defaultValues?.imageUrl || null);
 
   React.useEffect(() => {
-    if (defaultValues) {
-      form.reset(defaultValues);
+    if (isOpen) {
+      const nextValues = defaultValues ? { ...EMPTY_DISH_VALUES, ...defaultValues } : EMPTY_DISH_VALUES;
+      form.reset(nextValues);
+      setImagePreview(nextValues.imageUrl || null);
+    } else {
+      form.reset(EMPTY_DISH_VALUES);
+      setImagePreview(null);
     }
-  }, [defaultValues, form]);
+    clearFileInputs();
+  }, [isOpen, defaultValues, form, clearFileInputs]);
 
   // Inside AddDishDialog.tsx
   const handleFormSubmit = async (data: DishFormValues) => {
@@ -109,13 +124,15 @@ export function AddDishDialog({ isOpen, onClose, onAddDish, defaultValues }: Add
         title: 'Success!',
         description: `${data.name} has been saved to the database.`,
       });
-      form.reset();
+      form.reset(EMPTY_DISH_VALUES);
+      setImagePreview(null);
+      clearFileInputs();
       onClose();
-    } catch (error) {
+    } catch (error: any) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: "Could not save the dish. Please try again.",
+        description: error?.message || "Could not save the dish. Please try again.",
       });
     }
   };
@@ -150,9 +167,13 @@ export function AddDishDialog({ isOpen, onClose, onAddDish, defaultValues }: Add
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[550px] p-0 flex flex-col h-[90vh] max-h-[850px]">
         <DialogHeader className="p-6 pb-4 border-b">
-          <DialogTitle className="text-2xl font-bold">Add a New Dish</DialogTitle>
+          <DialogTitle className="text-2xl font-bold">
+            {defaultValues ? 'Edit Dish' : 'Add a New Dish'}
+          </DialogTitle>
           <DialogDescription>
-            Fill in the details below to add a new item to your menu.
+            {defaultValues
+              ? 'Update the details for this menu item.'
+              : 'Fill in the details below to add a new item to your menu.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -207,24 +228,15 @@ export function AddDishDialog({ isOpen, onClose, onAddDish, defaultValues }: Add
                     control={form.control}
                     name="category"
                     render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-orange-600 font-semibold">Category</FormLabel>
-                        <Select value={field.value} onValueChange={field.onChange}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select category" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <ScrollArea className="h-48">
-                              {CATEGORIES.map((cat) => (
-                                <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                              ))}
-                            </ScrollArea>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
+                      <CategorySelectField
+                        value={field.value}
+                        onChange={field.onChange}
+                        categories={CATEGORIES}
+                        existingCategories={existingCategories}
+                        isOpen={isOpen}
+                        labelClassName="text-orange-600 font-semibold"
+                        scrollDropdown
+                      />
                     )}
                   />
                 </div>
@@ -355,7 +367,7 @@ export function AddDishDialog({ isOpen, onClose, onAddDish, defaultValues }: Add
                           <p className="text-[12px] text-muted-foreground">Current stock status</p>
                         </div>
                         <FormControl>
-                          <Select onValueChange={field.onChange} defaultValue={field.value}>
+                          <Select onValueChange={field.onChange} value={field.value}>
                             <SelectTrigger className="w-[130px] h-9 bg-white">
                               <SelectValue />
                             </SelectTrigger>
@@ -376,7 +388,9 @@ export function AddDishDialog({ isOpen, onClose, onAddDish, defaultValues }: Add
               <DialogClose asChild>
                 <Button type="button" variant="outline">Cancel</Button>
               </DialogClose>
-              <Button type="submit" className="bg-orange-600 hover:bg-orange-700">Add Dish</Button>
+              <Button type="submit" className="bg-orange-600 hover:bg-orange-700">
+                {defaultValues ? 'Update Dish' : 'Add Dish'}
+              </Button>
             </DialogFooter>
           </form>
         </Form>

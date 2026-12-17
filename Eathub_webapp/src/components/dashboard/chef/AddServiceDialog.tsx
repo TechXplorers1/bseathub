@@ -41,6 +41,7 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { getImageById } from '@/lib/placeholder-images';
 import { compressImage } from '@/lib/image-utils';
+import { CategorySelectField } from '@/components/dashboard/CategorySelectField';
 
 const CATEGORIES = [
     "Main Course", "Appetizer", "Dessert", "Beverage", "Breakfast",
@@ -51,7 +52,7 @@ const serviceSchema = z.object({
     name: z.string().min(3, "Name must be at least 3 characters"),
     description: z.string().min(10, "Description must be at least 10 characters"),
     basePrice: z.union([z.string(), z.number()]).transform(v => String(v)),
-    category: z.string().min(1, "Category is required"),
+    category: z.string().trim().min(1, "Category is required"),
     itemType: z.enum(['Veg', 'Non-Veg', 'Vegan', 'Other']),
     isSignature: z.boolean().default(false),
     isNegotiable: z.boolean().default(false),
@@ -68,6 +69,7 @@ interface AddServiceDialogProps {
     initialData?: any;
     isLoading?: boolean;
     mode?: 'service' | 'menu' | 'signature';
+    existingCategories?: string[];
 }
 
 /* ================= COMPONENT ================= */
@@ -79,6 +81,7 @@ export function AddServiceDialog({
     initialData,
     isLoading = false,
     mode = 'menu',
+    existingCategories = [],
 }: AddServiceDialogProps) {
     const fileInputRef = React.useRef<HTMLInputElement>(null);
     const cameraInputRef = React.useRef<HTMLInputElement>(null);
@@ -100,6 +103,17 @@ export function AddServiceDialog({
     });
 
     React.useEffect(() => {
+        const emptyDefaults: ServiceFormValues = {
+            name: '',
+            description: '',
+            basePrice: '',
+            category: mode === 'service' ? 'Service' : 'Main Course',
+            itemType: 'Veg',
+            isSignature: mode === 'signature',
+            isNegotiable: mode === 'service',
+            status: 'Active',
+            imageId: 'food-1',
+        };
         if (initialData && isOpen) {
             form.reset({
                 name: initialData.name,
@@ -114,20 +128,12 @@ export function AddServiceDialog({
             });
             const resolvedImage = initialData.imageId ? (getImageById(initialData.imageId)?.imageUrl || (initialData.imageId.startsWith('data:') ? initialData.imageId : null)) : null;
             setImagePreview(resolvedImage);
-        } else if (!initialData && isOpen) {
-            form.reset({
-                name: '',
-                description: '',
-                basePrice: "",
-                category: mode === 'service' ? 'Service' : 'Main Course',
-                itemType: 'Veg',
-                isSignature: mode === 'signature',
-                isNegotiable: mode === 'service',
-                status: 'Active',
-                imageId: 'food-1',
-            });
+        } else {
+            form.reset(emptyDefaults);
             setImagePreview(null);
         }
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        if (cameraInputRef.current) cameraInputRef.current.value = '';
     }, [initialData, isOpen, form, mode]);
 
 
@@ -292,22 +298,14 @@ export function AddServiceDialog({
                                                 control={form.control}
                                                 name="category"
                                                 render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormLabel className="font-semibold">Category</FormLabel>
-                                                        <Select onValueChange={field.onChange} value={field.value}>
-                                                            <FormControl>
-                                                                <SelectTrigger>
-                                                                    <SelectValue placeholder="Select category" />
-                                                                </SelectTrigger>
-                                                            </FormControl>
-                                                            <SelectContent>
-                                                                {CATEGORIES.map((cat) => (
-                                                                    <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                                                                ))}
-                                                            </SelectContent>
-                                                        </Select>
-                                                        <FormMessage />
-                                                    </FormItem>
+                                                    <CategorySelectField
+                                                        value={field.value}
+                                                        onChange={field.onChange}
+                                                        categories={CATEGORIES}
+                                                        existingCategories={existingCategories}
+                                                        isOpen={isOpen}
+                                                        labelClassName="font-semibold"
+                                                    />
                                                 )}
                                             />
 

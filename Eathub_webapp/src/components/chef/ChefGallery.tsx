@@ -1,11 +1,11 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import type { MenuItem } from '@/lib/types';
-import { Card } from '../ui/card';
 import { getDisplayImage } from '@/lib/image-utils';
 import { cn } from '@/lib/utils';
-import { useRestaurants } from '@/context/RestaurantProvider';
+import { fetchPopularDishes } from '@/services/api';
 
 const galleryImageIds = [
     'food-3',
@@ -17,11 +17,17 @@ const galleryImageIds = [
 ];
 
 export function ChefGallery() {
-    const { allItems, loading } = useRestaurants();
+    const [allMenuItems, setAllMenuItems] = useState<MenuItem[]>([]);
 
-    if (loading) return null;
+    useEffect(() => {
+        fetchPopularDishes()
+            .then((items: MenuItem[]) => {
+                if (Array.isArray(items)) setAllMenuItems(items);
+            })
+            .catch(() => {});
+    }, []);
 
-    const allMenuItems = allItems.flatMap(r => (r.menu || []).flatMap(c => c.items || []));
+    if (allMenuItems.length === 0) return null;
 
     const dishes = galleryImageIds.map(id => {
         const dish = allMenuItems.find(item => item.imageId === id);
@@ -29,7 +35,6 @@ export function ChefGallery() {
     }).filter((d): d is MenuItem => !!d);
 
     if (dishes.length < 6) {
-        // Fallback: just take the first 6 items from allMenuItems if we don't have the specific IDs
         const fallbackDishes = allMenuItems.slice(0, 6);
         if (fallbackDishes.length < 6) return null;
         return renderGallery(fallbackDishes);

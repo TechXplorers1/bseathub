@@ -44,17 +44,17 @@ const OFFERS: OfferType[] = [
   { id: 'flash', label: 'Flash Deals',  hasCountdown: true,          icon: Zap,    highlight: true },
 ];
 
-/* ── Countdown hook ─────────────────────────────────────────── */
+/* ── Countdown hook (updates per minute to prevent 1s re-render churn) ─── */
 function useCountdown(initialSeconds: number) {
   const [secs, setSecs] = React.useState(initialSeconds);
   React.useEffect(() => {
-    const id = setInterval(() => setSecs((s) => (s > 0 ? s - 1 : 0)), 1000);
+    if (initialSeconds <= 0) return;
+    const id = setInterval(() => setSecs((s) => (s > 60 ? s - 60 : 0)), 60000);
     return () => clearInterval(id);
-  }, []);
+  }, [initialSeconds]);
   const h = String(Math.floor(secs / 3600)).padStart(2, '0');
   const m = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
-  const s = String(secs % 60).padStart(2, '0');
-  return `${h}:${m}:${s}`;
+  return `${h}h ${m}m`;
 }
 
 /* ── Single offer pill ──────────────────────────────────────── */

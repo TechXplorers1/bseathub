@@ -2,6 +2,7 @@
 
 'use client';
 
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { DashboardStats } from '@/components/admin/DashboardStats';
 import { AnalyticsCharts } from '@/components/admin/AnalyticsCharts';
@@ -9,14 +10,19 @@ import { RecentActivity } from '@/components/admin/RecentActivity';
 import { RegistrationsTable } from '@/components/admin/RegistrationsTable';
 import { OrdersTable } from '@/components/admin/OrdersTable';
 import { BookingsTable } from '@/components/admin/BookingsTable';
-import {
-  adminStats,
-  chartData,
-  recentActivities,
-  pendingRegistrations,
-  allOrders,
-  allBookings,
+import type {
+  PendingRegistration,
+  PlatformOrder,
+  ChefBooking as AdminChefBooking,
+  Activity,
 } from '@/lib/admin-data';
+import {
+  fetchAllPlatformOrders,
+  fetchAllPlatformBookings,
+  fetchRestaurants,
+  fetchHomeFoods,
+  fetchChefs,
+} from '@/services/api';
 // ✅ Removed Tabs import — no more top-level tabs
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -26,6 +32,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { PhoneNumberInput } from '@/components/ui/phone-number-input';
+import { DEFAULT_COUNTRY_CODE } from '@/lib/phone-utils';
 
 const timezones = [
   'America/New_York',
@@ -40,6 +48,185 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const activeTab = searchParams.get('tab') || 'overview';
   const settingsTab = searchParams.get('settings_tab') || 'organization';
+  const [adminCountryCode, setAdminCountryCode] = useState(DEFAULT_COUNTRY_CODE);
+  const [adminPhone, setAdminPhone] = useState('');
+  const [rawOrders, setRawOrders] = useState<any[]>([]);
+  const [rawBookings, setRawBookings] = useState<any[]>([]);
+  const [rawRestaurants, setRawRestaurants] = useState<any[]>([]);
+  const [rawHomeFoods, setRawHomeFoods] = useState<any[]>([]);
+  const [rawChefs, setRawChefs] = useState<any[]>([]);
+
+  useEffect(() => {
+    Promise.all([
+      fetchAllPlatformOrders().catch(() => []),
+      fetchAllPlatformBookings().catch(() => []),
+      fetchRestaurants().catch(() => []),
+      fetchHomeFoods().catch(() => []),
+      fetchChefs().catch(() => []),
+    ]).then(([ordersData, bookingsData, restData, hfData, chefData]) => {
+      setRawOrders(Array.isArray(ordersData) ? ordersData : []);
+      setRawBookings(Array.isArray(bookingsData) ? bookingsData : []);
+      setRawRestaurants(Array.isArray(restData) ? restData : []);
+      setRawHomeFoods(Array.isArray(hfData) ? hfData : []);
+      setRawChefs(Array.isArray(chefData) ? chefData : []);
+    });
+  }, []);
+
+  const liveStats = useMemo(() => {
+    const orderRev = rawOrders
+      .filter((o) => (o.currentStatusId || '').toLowerCase() !== 'cancelled')
+      .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
+    const bookingRev = rawBookings
+      .filter((b) => (b.status || '').toLowerCase() !== 'cancelled')
+      .reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+
+    return {
+      totalOrders: rawOrders.length,
+      activePartners: rawRestaurants.length + rawHomeFoods.length + rawChefs.length,
+      completedBookings: rawBookings.filter((b) => (b.status || '').toLowerCase() === 'completed').length,
+      totalRevenue: Math.round((orderRev + bookingRev) * 100) / 100,
+    };
+  }, [rawOrders, rawBookings, rawRestaurants, rawHomeFoods, rawChefs]);
+
+  const liveChartData = useMemo(() => {
+    const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const now = new Date();
+    const months = Array.from({ length: 6 }, (_, idx) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
+      return {
+        key: `${d.getFullYear()}-${d.getMonth()}`,
+        name: MONTH_NAMES[d.getMonth()],
+        restaurants: 0,
+        homeFood: 0,
+        chefs: 0,
+      };
+    });
+    const map = new Map(months.map((m) => [m.key, m]));
+    for (const o of rawOrders) {
+      if ((o.currentStatusId || '').toLowerCase() === 'cancelled') continue;
+      const d = o.orderPlacedAt ? new Date(o.orderPlacedAt) : now;
+      const bucket = map.get(`${d.getFullYear()}-${d.getMonth()}`);
+      if (!bucket) continue;
+      if ((o.sourceType || '').toLowerCase() === 'homefood') {
+        bucket.homeFood += Number(o.totalAmount || 0);
+      } else {
+        bucket.restaurants += Number(o.totalAmount || 0);
+      }
+    }
+    const revenue = months.map((m) => ({
+      name: m.name,
+      restaurants: Math.round(m.restaurants * 100) / 100,
+      homeFood: Math.round(m.homeFood * 100) / 100,
+    }));
+
+    const currentMonth = months[months.length - 1];
+    const signups = months.map((m) => ({
+      name: m.name,
+      restaurants: m.key === currentMonth.key ? rawRestaurants.length : 0,
+      homeFood: m.key === currentMonth.key ? rawHomeFoods.length : 0,
+      chefs: m.key === currentMonth.key ? rawChefs.length : 0,
+    }));
+
+    return { revenue, signups };
+  }, [rawOrders, rawRestaurants.length, rawHomeFoods.length, rawChefs.length]);
+
+  const liveActivities = useMemo<Activity[]>(() => {
+    const items: { ts: number; activity: Activity }[] = [];
+    for (const o of rawOrders.slice(0, 6)) {
+      const d = o.orderPlacedAt ? new Date(o.orderPlacedAt) : new Date();
+      items.push({
+        ts: d.getTime(),
+        activity: {
+          id: o.id,
+          name: `Order ${String(o.id).slice(0, 8)} (${o.currentStatusId || 'Confirmed'})`,
+          description: `${o.customerName || 'Customer'} • ${o.sourceName || 'Partner'} ($${Number(o.totalAmount || 0).toFixed(2)})`,
+          time: d.toLocaleDateString(),
+          avatarUrl: '',
+        },
+      });
+    }
+    for (const b of rawBookings.slice(0, 4)) {
+      const d = b.createdAt ? new Date(b.createdAt) : new Date();
+      items.push({
+        ts: d.getTime(),
+        activity: {
+          id: b.id,
+          name: `Chef Booking (${b.status || 'Pending'})`,
+          description: `${b.customerName || 'Customer'} booked ${b.chefName || 'Chef'}`,
+          time: d.toLocaleDateString(),
+          avatarUrl: '',
+        },
+      });
+    }
+    return items.sort((a, b) => b.ts - a.ts).slice(0, 5).map((i) => i.activity);
+  }, [rawOrders, rawBookings]);
+
+  const liveRegistrations = useMemo<PendingRegistration[]>(() => {
+    const formatLoc = (p: any) =>
+      [p.city, p.state, p.country].filter(Boolean).join(', ') || 'Location not set';
+    return [
+      ...rawRestaurants.map((r) => ({
+        id: r.id,
+        name: r.name,
+        type: 'Restaurant' as const,
+        date: 'Active',
+        location: formatLoc(r),
+        contactInfo: r.slug || '',
+      })),
+      ...rawHomeFoods.map((h) => ({
+        id: h.id,
+        name: h.name,
+        type: 'Home Food' as const,
+        date: 'Active',
+        location: formatLoc(h),
+        contactInfo: h.slug || '',
+      })),
+      ...rawChefs.map((c) => ({
+        id: c.id,
+        name: c.name,
+        type: 'Chef' as const,
+        date: 'Active',
+        location: formatLoc(c),
+        contactInfo: c.slug || '',
+      })),
+    ];
+  }, [rawRestaurants, rawHomeFoods, rawChefs]);
+
+  const liveOrders = useMemo<PlatformOrder[]>(() => {
+    const normalizeStatus = (s?: string): PlatformOrder['status'] => {
+      if (s === 'Delivered' || s === 'Cancelled' || s === 'Preparing' || s === 'Out for Delivery' || s === 'Confirmed') {
+        return s;
+      }
+      return 'Pending';
+    };
+    return rawOrders.map((o) => ({
+      id: o.id,
+      customerName: o.customerName || 'Customer',
+      partnerName: o.sourceName || 'Partner',
+      amount: Number(o.totalAmount || 0),
+      status: normalizeStatus(o.currentStatusId),
+      date: o.orderPlacedAt ? new Date(o.orderPlacedAt).toLocaleDateString() : '',
+      orderNotes: o.orderNotes || '',
+    }));
+  }, [rawOrders]);
+
+  const liveBookings = useMemo<AdminChefBooking[]>(() => {
+    const normalizeStatus = (s?: string): AdminChefBooking['status'] => {
+      if (s === 'Confirmed' || s === 'Completed' || s === 'Cancelled') return s;
+      return 'Pending';
+    };
+    return rawBookings.map((b) => ({
+      id: b.id,
+      customer: {
+        name: b.customerName || 'Customer',
+        email: b.customerPhone || '',
+      },
+      chef: { name: b.chefName || 'Chef' },
+      eventDate: b.eventDate ? new Date(b.eventDate).toLocaleDateString() : '',
+      guests: Number(b.guests || 0),
+      status: normalizeStatus(b.status),
+    }));
+  }, [rawBookings]);
 
   // ✅ No onTabChange needed — sidebar handles navigation
   const onSettingsTabChange = (tab: string) => {
@@ -65,31 +252,31 @@ export default function AdminDashboardPage() {
       {/* ✅ Render content based on ?tab=... — NO top tabs */}
       {activeTab === 'overview' && (
         <div className="space-y-4">
-          <DashboardStats stats={adminStats} />
+          <DashboardStats stats={liveStats} />
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
             <div className="lg:col-span-3">
               <AnalyticsCharts
-                revenueData={chartData.revenue}
-                signupsData={chartData.signups}
+                revenueData={liveChartData.revenue}
+                signupsData={liveChartData.signups}
               />
             </div>
             <div className="lg:col-span-2">
-              <RecentActivity activities={recentActivities} />
+              <RecentActivity activities={liveActivities} />
             </div>
           </div>
         </div>
       )}
 
       {activeTab === 'registrations' && (
-        <RegistrationsTable registrations={pendingRegistrations} />
+        <RegistrationsTable registrations={liveRegistrations} />
       )}
 
       {activeTab === 'orders' && (
-        <OrdersTable orders={allOrders} />
+        <OrdersTable orders={liveOrders} />
       )}
 
       {activeTab === 'bookings' && (
-        <BookingsTable bookings={allBookings} />
+        <BookingsTable bookings={liveBookings} />
       )}
 
       {/* ✅ Settings: Show sub-tabs (horizontal) + content — as in your image */}
@@ -164,7 +351,13 @@ export default function AdminDashboardPage() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="admin-phone">Phone Number</Label>
-                      <Input id="admin-phone" type="tel" placeholder="+1 (555) 000-0000" />
+                      <PhoneNumberInput
+                        id="admin-phone"
+                        countryCode={adminCountryCode}
+                        onCountryCodeChange={(code) => setAdminCountryCode(code)}
+                        value={adminPhone}
+                        onValueChange={(digits) => setAdminPhone(digits)}
+                      />
                     </div>
                   </CardContent>
                   <CardFooter>

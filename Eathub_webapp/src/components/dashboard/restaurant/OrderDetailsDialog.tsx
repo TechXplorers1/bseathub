@@ -37,9 +37,16 @@ export function OrderDetailsDialog({ order, isOpen, onClose }: OrderDetailsDialo
             <Avatar className="h-12 w-12 border-2 border-primary/20 shadow-sm">
               <AvatarFallback className="bg-primary/10 text-primary font-black uppercase">{order.customerName?.charAt(0)}</AvatarFallback>
             </Avatar>
-            <div>
-              <p className="font-black text-foreground">{order.customerName}</p>
-              <p className="text-xs text-muted-foreground font-bold truncate max-w-[200px]">{order.deliveryAddress}</p>
+            <div className="flex-1 overflow-hidden">
+              <div className="flex items-center gap-2 justify-between w-full">
+                <p className="font-black text-foreground truncate">{order.customerName}</p>
+                {order.deliveryAddress === 'Self Pickup' ? (
+                  <span className="text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full shrink-0">Pickup</span>
+                ) : (
+                  <span className="text-[10px] font-black uppercase tracking-wider bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full shrink-0">Delivery</span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground font-bold truncate max-w-[250px]">{order.deliveryAddress}</p>
             </div>
           </div>
 

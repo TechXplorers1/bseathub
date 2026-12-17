@@ -61,6 +61,14 @@ export default function PartnerPage() {
             });
 
             if (result) {
+                const eventName =
+                    type === 'Chef'
+                        ? 'chef-profile-updated'
+                        : type === 'Home Food'
+                            ? 'home-food-profile-updated'
+                            : 'restaurant-profile-updated';
+                window.dispatchEvent(new Event(eventName));
+
                 toast({
                     title: "Registration Successful!",
                     description: `Welcome! You are now registered as a ${result.role}.`,

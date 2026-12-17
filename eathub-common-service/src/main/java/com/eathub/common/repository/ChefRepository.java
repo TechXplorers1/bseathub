@@ -20,6 +20,9 @@ public interface ChefRepository extends JpaRepository<Chef, String> {
     @Query("SELECT c FROM Chef c LEFT JOIN FETCH c.address LEFT JOIN FETCH c.legalProfile")
     List<Chef> findAllWithDetails();
 
+    @Query("SELECT c FROM Chef c LEFT JOIN FETCH c.address LEFT JOIN FETCH c.owner")
+    List<Chef> findAllForDiscovery();
+
     @Query("""
         SELECT c FROM Chef c 
         WHERE LOWER(c.name) LIKE LOWER(CONCAT('%', :title, '%'))

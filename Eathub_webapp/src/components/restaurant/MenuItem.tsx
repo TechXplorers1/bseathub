@@ -9,6 +9,7 @@ import { Badge } from '../ui/badge';
 import Link from 'next/link';
 import { FavoriteButton } from '../shared/FavoriteButton';
 import { isItemInStock } from '@/lib/stock-utils';
+import { getOfferDetails } from '@/lib/offer-utils';
 
 interface MenuItemProps {
   item: MenuItemType;
@@ -31,6 +32,7 @@ export function MenuItem({
   }
 
   const displayImage = getDisplayImage(item.imageId, 'food-1');
+  const offer = getOfferDetails(item);
 
   return (
     <Card className="overflow-hidden cursor-pointer group flex flex-col relative" onClick={onClick}>
@@ -78,13 +80,28 @@ export function MenuItem({
               </div>
               <div className="text-right flex flex-col items-end flex-shrink-0 ml-1">
                 {!hidePrice && (
-                  <span className="font-black text-xl tracking-tighter">${item.price}</span>
+                  offer.isOnOffer ? (
+                    <div className="flex flex-col items-end">
+                      {offer.isDiscounted ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs line-through text-muted-foreground font-semibold">${offer.originalPrice}</span>
+                          <span className="font-black text-xl tracking-tighter text-orange-600">
+                            ${offer.discountedPrice}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="font-black text-xl tracking-tighter text-orange-600">${offer.originalPrice}</span>
+                      )}
+                      <Badge className="bg-red-500 hover:bg-red-500 text-white border-none text-[9px] font-black uppercase tracking-wider px-1.5 py-0 mt-0.5 shadow-sm">
+                        {offer.discountLabel}
+                      </Badge>
+                    </div>
+                  ) : (
+                    <span className="font-black text-xl tracking-tighter">${item.price}</span>
+                  )
                 )}
                 {item.isSpecial && (
                   <span className="text-[10px] font-black uppercase tracking-widest text-primary bg-primary/10 px-2 py-0.5 rounded-full mt-1">Featured</span>
-                )}
-                {!hidePrice && item.isOnOffer && (
-                  <span className="text-[10px] font-black uppercase tracking-widest text-red-600 bg-red-100 px-2 py-0.5 rounded-full mt-1">Offer Active</span>
                 )}
               </div>
             </div>

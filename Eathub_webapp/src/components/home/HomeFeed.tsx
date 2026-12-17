@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { Restaurant } from '@/lib/types';
 import { RestaurantCard } from './RestaurantCard';
 import { ArrowRight } from 'lucide-react';
@@ -9,6 +9,8 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { useDeliveryMode } from '@/context/DeliveryModeProvider';
 import { useRatingFilter } from '@/context/RatingFilterProvider';
+import { resolveServices } from '@/lib/delivery-utils';
+import { filterOutOwnProviders, readSelfIdentity, type SelfIdentity } from '@/lib/self-filter';
 
 interface HomeFeedProps {
   restaurants: Restaurant[];
@@ -22,6 +24,18 @@ export function HomeFeed({ restaurants }: HomeFeedProps) {
 
   const [sortOption, setSortOption] =
     useState<SortOption>('picked');
+  const [selfIdentity, setSelfIdentity] = useState<SelfIdentity>({ userId: null, providerIds: [] });
+
+  useEffect(() => {
+    const syncSelf = () => setSelfIdentity(readSelfIdentity());
+    syncSelf();
+    window.addEventListener('auth-change', syncSelf);
+    window.addEventListener('storage', syncSelf);
+    return () => {
+      window.removeEventListener('auth-change', syncSelf);
+      window.removeEventListener('storage', syncSelf);
+    };
+  }, []);
 
   const { deliveryMode } = useDeliveryMode();
   const { ratingFilter } = useRatingFilter();
@@ -36,14 +50,10 @@ export function HomeFeed({ restaurants }: HomeFeedProps) {
       (a.deliveryTime ?? 30) - (b.deliveryTime ?? 30),
   };
 
-  const filteredRestaurants = restaurants.filter((restaurant) => {
-    const services = restaurant.services || [];
-    const deliveryModeMatch =
-      deliveryMode === 'all' || services.includes(deliveryMode);
-
-    const ratingMatch =
-      ratingFilter === 0 || (restaurant.rating ?? 0) >= ratingFilter;
-
+  const filteredRestaurants = filterOutOwnProviders(restaurants, selfIdentity).filter((restaurant) => {
+    const services = resolveServices(restaurant);
+    const deliveryModeMatch = deliveryMode === 'all' || services.includes(deliveryMode);
+    const ratingMatch = ratingFilter === 0 || (restaurant.rating ?? 0) >= ratingFilter;
     return deliveryModeMatch && ratingMatch;
   });
 

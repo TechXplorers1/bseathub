@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Card,
   CardContent,
@@ -36,9 +37,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import LocationPicker from '@/components/location/LocationPicker';
+const LocationPicker = dynamic(() => import('@/components/location/LocationPicker'), { ssr: false });
 import { compressImage } from '@/lib/image-utils';
-import { isValidPhoneNumber } from 'libphonenumber-js';
+import { PhoneNumberInput } from '@/components/ui/phone-number-input';
+import {
+  buildFullPhoneNumber,
+  DEFAULT_COUNTRY_CODE,
+  isValidMobileForCountry,
+  splitPhoneNumber,
+} from '@/lib/phone-utils';
 
 // ─── Types ──────────────────────────────────────────────────────────────
 export type DayAvailability = { day: string; isOpen: boolean; openTime: string; closeTime: string };
@@ -70,6 +77,7 @@ interface ProfileForm {
   bankIFSC: string;
   bankName: string;
   ownerName: string;
+  countryCode: string;
   mobileNumber: string;
   businessModel: string;
   fssaiExpiryDate: string;
@@ -112,7 +120,7 @@ const EMPTY_FORM: ProfileForm = {
   addressLine1: '', addressLine2: '', city: '', state: '', postalCode: '', country: 'India',
   legalBusinessName: '', gstNumber: '', panNumber: '', fssaiLicenseNumber: '',
   businessType: '', bankAccountHolderName: '', bankAccountNumber: '', bankIFSC: '', bankName: '',
-  ownerName: '', mobileNumber: '', businessModel: 'both', fssaiExpiryDate: '', fssaiDocumentUrl: null,
+  ownerName: '', countryCode: DEFAULT_COUNTRY_CODE, mobileNumber: '', businessModel: 'both', fssaiExpiryDate: '', fssaiDocumentUrl: null,
   latitude: null, longitude: null,
 };
 
@@ -130,11 +138,16 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const rid = localStorage.getItem('restaurantId');
-    if (!rid) { setLoading(false); return; }
+    if (!rid) {
+      setToast({ type: 'error', msg: 'No restaurant session found. Please log out and register/log in again.' });
+      setLoading(false);
+      return;
+    }
     setRestaurantId(rid);
 
     fetchRestaurantProfile(rid)
       .then((data: any) => {
+        const parsedPhone = splitPhoneNumber(data.mobileNumber);
         setForm({
           name: data.name ?? '',
           description: data.description ?? '',
@@ -168,7 +181,8 @@ export default function SettingsPage() {
           bankIFSC: data.bankIFSC ?? '',
           bankName: data.bankName ?? '',
           ownerName: data.ownerName ?? '',
-          mobileNumber: data.mobileNumber ?? '',
+          countryCode: parsedPhone.countryCode,
+          mobileNumber: parsedPhone.mobileNumber,
           businessModel: data.businessModel ?? 'both',
           fssaiExpiryDate: data.fssaiExpiryDate ?? '',
           fssaiDocumentUrl: data.fssaiDocumentUrl ?? null,
@@ -176,7 +190,12 @@ export default function SettingsPage() {
           longitude: data.longitude ?? null,
         });
       })
-      .catch(() => { })
+      .catch((err: any) => {
+        setToast({
+          type: 'error',
+          msg: err?.message || 'Restaurant not found in the current database. Please log out and register/log in again.',
+        });
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -215,10 +234,13 @@ export default function SettingsPage() {
 
   // ── Sectioned Save Handlers ───────────────────────────────────────────
   const handleSaveProfile = async () => {
-    if (!restaurantId) return;
+    if (!restaurantId) {
+      showToast('error', 'No active restaurant session. Please log out and sign in again.');
+      return;
+    }
     
-    if (form.mobileNumber && !isValidPhoneNumber(form.mobileNumber, 'IN')) {
-      showToast('error', 'Please enter a valid mobile number.');
+    if (form.mobileNumber && !isValidMobileForCountry(form.countryCode, form.mobileNumber)) {
+      showToast('error', 'Please enter a valid mobile number for the selected country.');
       return;
     }
 
@@ -232,20 +254,23 @@ export default function SettingsPage() {
         restaurantType: form.restaurantType,
         businessModel: form.businessModel,
         ownerName: form.ownerName,
-        mobileNumber: form.mobileNumber,
+        mobileNumber: form.mobileNumber.trim()
+          ? buildFullPhoneNumber(form.countryCode, form.mobileNumber)
+          : '',
         imageId: form.imageId,
         coverImageId: form.coverImageId,
       };
       await updateRestaurantProfile(restaurantId, payload);
 
-      if (form.imageId) {
-        try {
-          localStorage.setItem('userAvatar', form.imageId);
-          window.dispatchEvent(new Event('auth-change'));
-        } catch (e) {
-          console.warn("Storage quota exceeded, header icon might not update instantly.");
-        }
+      const trimmedName = form.name?.trim();
+      try {
+        if (trimmedName) localStorage.setItem('userName', trimmedName);
+        if (form.imageId) localStorage.setItem('userAvatar', form.imageId);
+      } catch (e) {
+        console.warn("Storage quota exceeded, header icon might not update instantly.");
       }
+      window.dispatchEvent(new Event('auth-change'));
+      window.dispatchEvent(new Event('restaurant-profile-updated'));
 
       showToast('success', 'Profile core info saved!');
     } catch (err: any) {
@@ -256,7 +281,10 @@ export default function SettingsPage() {
   };
 
   const handleSaveAddress = async () => {
-    if (!restaurantId) return;
+    if (!restaurantId) {
+      showToast('error', 'No active restaurant session. Please log out and sign in again.');
+      return;
+    }
     setSavingSection('address');
     try {
       let lat = form.latitude;
@@ -306,7 +334,10 @@ export default function SettingsPage() {
   };
 
   const handleSaveLegal = async () => {
-    if (!restaurantId) return;
+    if (!restaurantId) {
+      showToast('error', 'No active restaurant session. Please log out and sign in again.');
+      return;
+    }
     setSavingSection('legal');
     try {
       const payload = {
@@ -372,7 +403,10 @@ export default function SettingsPage() {
   };
 
   const handleSaveAvailability = async () => {
-    if (!restaurantId) return;
+    if (!restaurantId) {
+      showToast('error', 'No active restaurant session. Please log out and sign in again.');
+      return;
+    }
     setSavingSection('availability');
     try {
       // Re-using profile endpoint for isOpen toggle as it's a core field
@@ -397,22 +431,27 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-3xl font-bold">Settings</h1>
+    <div className="max-w-4xl mx-auto space-y-6 pb-10">
+      <div className="mirror-reveal">
+        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Manage your restaurant profile, working hours, address, and bank details section by section.
+        </p>
+      </div>
 
       {toast && (
-        <div className={`flex items-center gap-3 rounded-lg border px-4 py-3 text-sm font-medium transition-all
+        <div className={`mirror-reveal flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition-all shadow-sm
             ${toast.type === 'success'
-            ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-            : 'border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300'}`}>
+            ? 'border-green-200 bg-green-50/90 text-green-800 dark:border-green-800 dark:bg-green-950/90 dark:text-green-300'
+            : 'border-red-200 bg-red-50/90 text-red-800 dark:border-red-800 dark:bg-red-950/90 dark:text-red-300'}`}>
           {toast.type === 'success' ? <CheckCircle2 className="h-5 w-5 shrink-0" /> : <AlertCircle className="h-5 w-5 shrink-0" />}
           {toast.msg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 3xl:grid-cols-4 gap-6 items-start">
+      <div className="flex flex-col space-y-6">
         {/* Core Profile Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '0ms' }}>
             <CardHeader>
               <CardTitle>Restaurant Profile</CardTitle>
               <CardDescription>Public core details and images.</CardDescription>
@@ -487,21 +526,18 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div className="space-y-2">
                   <Label>Owner Name</Label>
                   <Input value={form.ownerName} onChange={setField('ownerName')} />
                 </div>
                 <div className="space-y-2">
                   <Label>Mobile Number</Label>
-                  <Input
+                  <PhoneNumberInput
+                    countryCode={form.countryCode}
+                    onCountryCodeChange={(code) => setForm(f => ({ ...f, countryCode: code }))}
                     value={form.mobileNumber}
-                    onChange={(e) => {
-                      const numericValue = e.target.value.replace(/\D/g, '');
-                      setForm(f => ({ ...f, mobileNumber: numericValue }));
-                    }}
-                    placeholder="10-digit number"
-                    inputMode="numeric"
+                    onValueChange={(digits) => setForm(f => ({ ...f, mobileNumber: digits }))}
                   />
                 </div>
               </div>
@@ -532,13 +568,13 @@ export default function SettingsPage() {
           </Card>
 
           {/* Restored: Working Hours & Availability Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '70ms' }}>
             <CardHeader>
               <CardTitle>Working Hours & Availability</CardTitle>
               <CardDescription>Set the hours you are open for orders.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg border">
+              <div className="mirror-row flex items-center justify-between p-4 bg-muted/30 rounded-xl border">
                 <div className="space-y-0.5">
                   <Label>Currently Accepting Orders</Label>
                   <p className="text-xs text-muted-foreground">Turn this off to temporarily close your restaurant globally.</p>
@@ -550,7 +586,7 @@ export default function SettingsPage() {
               </div>
               <Separator />
               {form.workingHours.map((wh, index) => (
-                <div key={wh.day} className="flex flex-wrap items-center justify-between p-3 rounded-lg border gap-y-3">
+                <div key={wh.day} className="mirror-row flex flex-wrap items-center justify-between p-3 rounded-xl border gap-y-3">
                   <div className="flex items-center gap-3">
                     <span className="font-medium text-sm w-20">{wh.day}</span>
                     <div className="flex items-center gap-2">
@@ -613,7 +649,7 @@ export default function SettingsPage() {
           </Card>
 
           {/* Address Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '140ms' }}>
             <CardHeader>
               <CardTitle>Physical Address</CardTitle>
               <CardDescription>Stored in its allotted table.</CardDescription>
@@ -713,7 +749,7 @@ export default function SettingsPage() {
 
 
           {/* Legal/Bank Card */}
-          <Card>
+          <Card className="mirror-card mirror-reveal rounded-2xl" style={{ animationDelay: '210ms' }}>
             <CardHeader>
               <CardTitle>Bank &amp; Legal Profile</CardTitle>
               <CardDescription>Separate record for banking.</CardDescription>

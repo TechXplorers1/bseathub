@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { getDetailedFavorites } from '@/services/api';
+import { getDetailedFavorites, getValidToken } from '@/services/api';
 import { RestaurantCard } from '@/components/home/RestaurantCard';
 import { ChefCard } from '@/components/home/ChefCard';
 import { MenuItem } from '@/components/restaurant/MenuItem';
@@ -23,6 +23,15 @@ export default function FavoritesPage() {
   const { toast } = useToast();
 
   const loadFavorites = async (type: string) => {
+    if (!getValidToken()) {
+      toast({
+        title: "Session Expired",
+        description: "Please sign in to view your favourites.",
+        variant: "destructive",
+      });
+      router.push('/login');
+      return;
+    }
     setLoading(true);
     try {
       const results = await getDetailedFavorites(type);
@@ -31,10 +40,19 @@ export default function FavoritesPage() {
       } else {
         setData(results || []);
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.status === 401) {
+        toast({
+          title: "Session Expired",
+          description: err.message || "Your session has expired. Please sign in again.",
+          variant: "destructive",
+        });
+        router.push('/login');
+        return;
+      }
       toast({
         title: "Error",
-        description: "Failed to load favorites",
+        description: err?.message || "Failed to load favorites",
         variant: "destructive",
       });
     } finally {
@@ -86,7 +104,12 @@ export default function FavoritesPage() {
             ) : (
               data.map((item) => {
                 if (activeType === 'RESTAURANT' || activeType === 'HOME_FOOD') {
-                  return <RestaurantCard key={item.id} restaurant={item} />;
+                  return (
+                    <RestaurantCard
+                      key={item.id}
+                      restaurant={{ ...item, type: activeType === 'HOME_FOOD' ? 'home-food' : 'restaurant' }}
+                    />
+                  );
                 }
                 if (activeType === 'CHEF') {
                   return <ChefCard key={item.id} chef={item} />;

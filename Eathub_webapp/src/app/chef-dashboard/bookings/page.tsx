@@ -67,7 +67,7 @@ function BookingsTable({ bookings, onStatusUpdate }: { bookings: ChefBooking[], 
                     <TableHead className="font-bold text-xs uppercase tracking-widest">Contact & Details</TableHead>
                     <TableHead className="font-bold text-xs uppercase tracking-widest">Date & Time</TableHead>
                     <TableHead className="font-bold text-xs uppercase tracking-widest">Guests</TableHead>
-                    <TableHead className="font-bold text-xs uppercase tracking-widest">Service</TableHead>
+                    <TableHead className="font-bold text-xs uppercase tracking-widest">Service / Items</TableHead>
                     <TableHead className="font-bold text-xs uppercase tracking-widest">Status</TableHead>
                     <TableHead className="text-right font-bold text-xs uppercase tracking-widest">Total</TableHead>
                     <TableHead className="text-right font-bold text-xs uppercase tracking-widest">Actions</TableHead>

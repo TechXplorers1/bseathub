@@ -23,7 +23,12 @@ import { login as apiLogin, sendOtp, verifyOtp, AUTH_URL, forgotPassword, resetP
 import { Label } from '@/components/ui/label';
 import { signInWithPopup } from 'firebase/auth';
 import { auth as firebaseAuth, googleProvider } from '@/lib/firebase';
-import { isValidPhoneNumber } from 'libphonenumber-js';
+import { PhoneNumberInput } from '@/components/ui/phone-number-input';
+import {
+  buildFullPhoneNumber,
+  DEFAULT_COUNTRY_CODE,
+  isValidMobileForCountry,
+} from '@/lib/phone-utils';
 
 export default function LoginPage() {
   const [open, setOpen] = useState(true);
@@ -41,6 +46,8 @@ export default function LoginPage() {
     lastName: '',
     email: '',
     password: '',
+    countryCode: DEFAULT_COUNTRY_CODE,
+    country: 'India',
     mobile: ''
   });
   const [otpSent, setOtpSent] = useState(false);
@@ -209,11 +216,11 @@ export default function LoginPage() {
 
     try {
       if (!otpSent) {
-        if (!isValidPhoneNumber(regForm.mobile, 'IN')) {
+        if (!isValidMobileForCountry(regForm.countryCode, regForm.mobile)) {
           toast({
             variant: "destructive",
             title: "Invalid Mobile Number",
-            description: "Please enter a valid 10-digit mobile number.",
+            description: "Please enter a valid mobile number for the selected country.",
           });
           setLoading(false);
           return;
@@ -240,13 +247,13 @@ export default function LoginPage() {
           lastName: regForm.lastName,
           email: regForm.email,
           password: regForm.password,
-          mobileNumber: regForm.mobile,
+          mobileNumber: buildFullPhoneNumber(regForm.countryCode, regForm.mobile),
           houseNumber: "",
           street: "",
           area: "",
           city: "",
           state: "",
-          country: "India"
+          country: regForm.country || "India"
         };
 
         const res = await fetch(`${AUTH_URL}/register`, {
@@ -538,23 +545,22 @@ export default function LoginPage() {
                       </div>
                       <div className="sm:col-span-2 space-y-1">
                         <Label className="text-[10px] sm:text-xs font-semibold text-muted-foreground">Mobile Number</Label>
-                        <div className="relative">
-                          <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                          <Input
-                            name="mobile"
-                            value={regForm.mobile}
-                            onChange={(e) => {
-                              const numericValue = e.target.value.replace(/\D/g, '');
-                              handleRegChange({
-                                target: { name: 'mobile', value: numericValue }
-                              } as any);
-                            }}
-                            placeholder="9876543210"
-                            className="pl-9 h-9 sm:h-10"
-                            inputMode="numeric"
-                            required
-                          />
-                        </div>
+                        <PhoneNumberInput
+                          name="mobile"
+                          countryCode={regForm.countryCode}
+                          countryName={regForm.country}
+                          onCountryCodeChange={(code, c) =>
+                            setRegForm(prev => ({ ...prev, countryCode: code, country: c.name }))
+                          }
+                          value={regForm.mobile}
+                          onValueChange={(digits) =>
+                            setRegForm(prev => ({ ...prev, mobile: digits }))
+                          }
+                          selectClassName="h-10"
+                          inputClassName="h-10"
+                          leftIcon={<Phone className="h-4 w-4" />}
+                          required
+                        />
                       </div>
 
                       {otpSent && (

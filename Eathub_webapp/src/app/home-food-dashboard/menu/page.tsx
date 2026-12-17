@@ -19,7 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MoreHorizontal, PlusCircle, Search } from 'lucide-react';
+import { MoreHorizontal, PlusCircle, Search, Loader2, Utensils } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 
 import { menuItems as mockMenuItems } from '@/lib/home-food-dashboard-data';
@@ -197,6 +197,17 @@ export default function MenuPage() {
         imageUrl: formData.imageUrl
       };
 
+      // Duplicate check
+      const isDuplicate = menuItems.some(item => 
+        item.name.toLowerCase() === formData.name.toLowerCase() && 
+        (!editingDish || item.id !== editingDish.id)
+      );
+
+      if (isDuplicate) {
+        toast({ title: "Item already exists", description: "You already have an item with this name in your menu.", variant: "destructive" });
+        return;
+      }
+
       if (editingDish) {
         const updated = await updateMenuItem(editingDish.id, payload);
         const mappedUpdated = {
@@ -286,9 +297,13 @@ export default function MenuPage() {
                 />
               </div>
 
-              <Button onClick={() => { setEditingDish(null); setIsAddDishDialogOpen(true); }}>
-                <PlusCircle className="mr-2 h-4 w-4" />
-                Add New Dish
+              <Button
+                onClick={() => { setEditingDish(null); setIsAddDishDialogOpen(true); }}
+                className="h-10 w-10 sm:h-10 sm:w-auto p-0 sm:px-4 shrink-0 rounded-xl"
+                aria-label="Add New Dish"
+              >
+                <PlusCircle className="h-5 w-5 sm:mr-2 sm:h-4 sm:w-4" />
+                <span className="hidden sm:inline">Add New Dish</span>
               </Button>
             </div>
           </div>
@@ -311,11 +326,24 @@ export default function MenuPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8">Loading menu...</TableCell>
+                    <TableCell colSpan={6} className="text-center py-16">
+                      <div className="flex flex-col items-center justify-center gap-3">
+                        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                        <p className="text-sm font-semibold text-muted-foreground animate-pulse">
+                          Loading your homemade dishes...
+                        </p>
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ) : filteredMenuItems.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8">No items found</TableCell>
+                    <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
+                      <div className="flex flex-col items-center justify-center gap-2">
+                        <Utensils className="h-10 w-10 text-muted-foreground/30 mb-1" />
+                        <p className="font-semibold text-foreground">No dishes found</p>
+                        <p className="text-sm text-muted-foreground">Add your first dish to see it here.</p>
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ) : (
                   filteredMenuItems.map((item) => (
@@ -397,6 +425,13 @@ export default function MenuPage() {
         onClose={() => { setIsAddDishDialogOpen(false); setEditingDish(null); }}
         onAddDish={handleSaveDish}
         initialData={editingDish}
+        existingCategories={Array.from(
+          new Set(
+            menuItems
+              .map((i) => i.categoryName || i.category)
+              .filter((c): c is string => Boolean(c && c.trim()))
+          )
+        )}
       />
 
       <OfferDialog
@@ -408,17 +443,28 @@ export default function MenuPage() {
         onSave={handleSaveOffer}
         itemName={selectedOfferItem?.name || ""}
         allMenuItems={menuItems.map(i => ({ id: i.id, name: i.name }))}
-        initialData={selectedOfferItem ? {
-          isOnOffer: selectedOfferItem.isOnOffer,
-          offerType: selectedOfferItem.offerType,
-          offerValue: selectedOfferItem.offerValue,
-          offerDescription: selectedOfferItem.offerDescription,
-          startDate: selectedOfferItem.offerStartDate,
-          endDate: selectedOfferItem.offerEndDate,
-          startTime: selectedOfferItem.offerStartTime,
-          endTime: selectedOfferItem.offerEndTime,
-          ...(selectedOfferItem.offerMetaData ? JSON.parse(selectedOfferItem.offerMetaData) : {})
-        } : undefined}
+        initialData={selectedOfferItem ? (() => {
+          let meta = {};
+          try {
+            if (typeof selectedOfferItem.offerMetaData === 'string') {
+              meta = JSON.parse(selectedOfferItem.offerMetaData);
+            } else if (typeof selectedOfferItem.offerMetaData === 'object' && selectedOfferItem.offerMetaData !== null) {
+              meta = selectedOfferItem.offerMetaData;
+            }
+          } catch (e) {}
+
+          return {
+            isOnOffer: selectedOfferItem.isOnOffer ?? false,
+            offerType: selectedOfferItem.offerType ?? 'Percentage Discount',
+            offerValue: selectedOfferItem.offerValue,
+            offerDescription: selectedOfferItem.offerDescription,
+            startDate: selectedOfferItem.offerStartDate,
+            endDate: selectedOfferItem.offerEndDate,
+            startTime: selectedOfferItem.offerStartTime,
+            endTime: selectedOfferItem.offerEndTime,
+            ...meta
+          };
+        })() : undefined}
       />
     </>
   );

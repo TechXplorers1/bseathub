@@ -9,6 +9,31 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  experimental: {
+    optimizePackageImports: [
+      'lucide-react',
+      'date-fns',
+      'recharts',
+      'firebase',
+      '@radix-ui/react-dialog',
+      '@radix-ui/react-dropdown-menu',
+      '@radix-ui/react-avatar',
+      '@radix-ui/react-radio-group',
+      '@radix-ui/react-scroll-area',
+      '@radix-ui/react-separator',
+      '@radix-ui/react-label',
+    ],
+  },
+  ...(process.env.TURBOPACK
+    ? {}
+    : {
+        webpack: (config: any, { isServer }: { isServer: boolean }) => {
+          if (!isServer && config.output) {
+            config.output.chunkLoadTimeout = 300000;
+          }
+          return config;
+        },
+      }),
   images: {
     remotePatterns: [
       {
@@ -50,7 +75,7 @@ const nextConfig: NextConfig = {
       {
         protocol: 'http',
         hostname: 'localhost',
-        port: '8081',
+        port: '8085',
         pathname: '/**',
       }
     ],

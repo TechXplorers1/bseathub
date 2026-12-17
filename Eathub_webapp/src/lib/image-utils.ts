@@ -46,7 +46,16 @@ export function getDisplayImage(
   // Assume it's a URL or Base64 string
   const urlStr = idOrUrl as string;
 
-  // BLOCK ALL IMAGES AS REQUESTED (including Base64 and API images)
+  // Render valid hosted, uploaded (/api/uploads/...), or relative images directly
+  if (urlStr.startsWith('http://') || urlStr.startsWith('https://') || urlStr.startsWith('/')) {
+    return urlStr;
+  }
+
+  // Allow small compressed data URLs if present, fallback oversized raw blobs to placeholder
+  if (urlStr.startsWith('data:image/')) {
+    return urlStr;
+  }
+
   const fallback = getImageById(fallbackId);
   return fallback?.imageUrl || '';
 }

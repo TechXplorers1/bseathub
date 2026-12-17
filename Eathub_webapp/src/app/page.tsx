@@ -8,77 +8,79 @@ import { Banners } from '@/components/home/Banners';
 import { OffersForYou } from '@/components/home/OffersForYou';
 import { ChefsCarousel } from '@/components/home/ChefsCarousel';
 import { useDistanceFilter } from '@/context/DistanceFilterProvider';
-import { useUser } from '@/firebase/provider';
 import { useDeliveryMode } from '@/context/DeliveryModeProvider';
 import { Loader2, MapPin } from 'lucide-react';
 import type { Restaurant, Chef } from '@/lib/types';
+import { matchesDeliveryMode } from '@/lib/delivery-utils';
+import { filterOutOwnProviders, readSelfIdentity, type SelfIdentity } from '@/lib/self-filter';
 
 export default function Home() {
   const { restaurants, homeFoods, loading, chefs } = useRestaurants();
   const { deliveryMode } = useDeliveryMode();
   const { selectedRadius, nearbyData, isFetchingNearby, hasLocation, locationLabel } = useDistanceFilter();
-  const { user } = useUser();
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [selfIdentity, setSelfIdentity] = useState<SelfIdentity>({ userId: null, providerIds: [] });
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setCurrentUserId(localStorage.getItem('userId'));
-    }
+    const syncSelf = () => setSelfIdentity(readSelfIdentity());
+    syncSelf();
+    window.addEventListener('auth-change', syncSelf);
+    window.addEventListener('storage', syncSelf);
+    return () => {
+      window.removeEventListener('auth-change', syncSelf);
+      window.removeEventListener('storage', syncSelf);
+    };
   }, []);
-
-  // Filter out the current user's provider card from showing on their own homepage
-  const filterSelf = <T extends { ownerId?: string; owner?: { id: string } }>(items: T[]): T[] => {
-    if (!currentUserId) return items;
-    return items.filter(item => {
-      const oid = item.ownerId || item.owner?.id;
-      return oid !== currentUserId;
-    });
-  };
 
   // Only use proximity-based sorting/data if a distance radius is explicitly selected
   const useNearby = nearbyData !== null && selectedRadius !== null;
   const isFiltered = selectedRadius !== null; // Used for UI labels
 
-  const displayRestaurants = filterSelf(useNearby
-    ? nearbyData!.restaurants as Restaurant[]
-    : restaurants);
+  const rawRestaurants = useNearby
+    ? (nearbyData?.restaurants as Restaurant[] || [])
+    : (restaurants.length > 0 ? restaurants : (nearbyData?.restaurants as Restaurant[] || []));
 
-  const displayHomeFoods = filterSelf(useNearby
-    ? nearbyData!.homeFoods as Restaurant[]
-    : homeFoods);
+  const rawHomeFoods = useNearby
+    ? (nearbyData?.homeFoods as Restaurant[] || [])
+    : (homeFoods.length > 0 ? homeFoods : (nearbyData?.homeFoods as Restaurant[] || []));
 
-  const displayChefs = filterSelf(useNearby 
-    ? nearbyData!.chefs as Chef[]
-    : chefs as Chef[]);
+  const rawChefs = useNearby 
+    ? (nearbyData?.chefs as Chef[] || [])
+    : (chefs.length > 0 ? (chefs as Chef[]) : (nearbyData?.chefs as Chef[] || []));
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh] w-full">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-12 w-12 animate-spin text-primary" />
-          <p className="text-xl font-bold animate-pulse text-muted-foreground">Preparing your personalized menu...</p>
-        </div>
-      </div>
-    );
-  }
+  const displayRestaurants = filterOutOwnProviders(rawRestaurants, selfIdentity);
+  const displayHomeFoods = filterOutOwnProviders(rawHomeFoods, selfIdentity);
+  const displayChefs = filterOutOwnProviders(rawChefs, selfIdentity);
+
+  // Filter based on active Delivery Mode ('all' | 'delivery' | 'pickup')
+  const modeFilteredRestaurants = displayRestaurants.filter(r => matchesDeliveryMode(r, deliveryMode));
+  const modeFilteredHomeFoods = displayHomeFoods.filter(h => matchesDeliveryMode(h, deliveryMode));
+
+  // Chefs are private bookings and always shown on the home page without delivery/pickup tab filtering
+  const totalResults = deliveryMode !== 'all'
+    ? modeFilteredRestaurants.length + modeFilteredHomeFoods.length
+    : modeFilteredRestaurants.length + modeFilteredHomeFoods.length + displayChefs.length;
 
   return (
     <div className="flex flex-col w-full min-w-0 overflow-x-hidden relative max-w-[100vw]">
       <FilterCategories />
 
-      {/* ── Distance filter status banner ──────────────────────────── */}
-      {selectedRadius !== null && (
+      {/* ── Active Filter Status Banner ──────────────────────────── */}
+      {(selectedRadius !== null || deliveryMode !== 'all') && (
         <div className="flex items-center gap-2 mb-3 px-1">
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <MapPin className="h-3.5 w-3.5 text-primary" />
             {isFetchingNearby ? (
               <span className="flex items-center gap-1.5">
                 <Loader2 className="h-3 w-3 animate-spin" />
-                Finding providers within {selectedRadius < 1 ? `${selectedRadius * 1000}m` : `${selectedRadius}km`}…
+                Finding providers within {selectedRadius && selectedRadius < 1 ? `${selectedRadius * 1000}m` : `${selectedRadius}km`}…
               </span>
             ) : isFiltered ? (
               <span>
-                Showing providers within{' '}
+                Showing{' '}
+                {deliveryMode !== 'all' ? (
+                  <strong className="text-primary capitalize">{deliveryMode}</strong>
+                ) : 'all'}{' '}
+                providers within{' '}
                 <strong className="text-foreground">
                   {selectedRadius < 1 ? `${selectedRadius * 1000}m` : `${selectedRadius}km`}
                 </strong>{' '}
@@ -88,7 +90,16 @@ export default function Home() {
                 </strong>{' '}
                 &mdash;{' '}
                 <span className="text-primary font-semibold">
-                  {displayRestaurants.length + displayHomeFoods.length + displayChefs.length} results
+                  {totalResults} results
+                </span>
+              </span>
+            ) : deliveryMode !== 'all' ? (
+              <span>
+                Showing providers offering{' '}
+                <strong className="text-primary capitalize">{deliveryMode}</strong>
+                {' '}&mdash;{' '}
+                <span className="text-primary font-semibold">
+                  {totalResults} results
                 </span>
               </span>
             ) : !hasLocation ? (
@@ -110,33 +121,59 @@ export default function Home() {
         <Banners />
       </div>
 
-      {displayHomeFoods.length > 0 ? (
+      {loading ? (
+        <div className="mb-6 py-4 px-4 sm:px-0">
+          <div className="h-7 w-48 bg-muted rounded animate-pulse mb-4" />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={`hf-skel-${i}`} className="h-64 rounded-xl bg-muted/60 animate-pulse" />
+            ))}
+          </div>
+        </div>
+      ) : modeFilteredHomeFoods.length > 0 ? (
         <div className="mb-6">
           <RestaurantCarousel
-            title={useNearby ? `Home Food Near ${locationLabel} (${displayHomeFoods.length})` : 'Home Food'}
-            restaurants={displayHomeFoods}
+            title={useNearby ? `Home Food Near ${locationLabel} (${modeFilteredHomeFoods.length})` : `Home Food (${modeFilteredHomeFoods.length})`}
+            restaurants={modeFilteredHomeFoods}
             href="/home-food"
           />
         </div>
-      ) : isFiltered ? (
-        <div className="mb-6 py-8">
-          <h2 className="text-2xl font-bold mb-3">Home Food</h2>
-          <p className="text-muted-foreground text-sm">No home food providers found within this distance.</p>
+      ) : (isFiltered || deliveryMode !== 'all') ? (
+        <div className="mb-6 py-6 px-4 bg-muted/20 rounded-2xl border border-dashed border-muted text-center">
+          <h2 className="text-xl font-bold mb-1">Home Food</h2>
+          <p className="text-muted-foreground text-sm">
+            {deliveryMode !== 'all'
+              ? `No home food providers currently offering ${deliveryMode === 'delivery' ? 'Delivery' : 'Pickup'}.`
+              : 'No home food providers found within this distance.'}
+          </p>
         </div>
       ) : null}
 
-      {displayRestaurants.length > 0 ? (
+      {loading ? (
+        <div className="mb-8 py-4 px-4 sm:px-0">
+          <div className="h-7 w-48 bg-muted rounded animate-pulse mb-4" />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={`rest-skel-${i}`} className="h-64 rounded-xl bg-muted/60 animate-pulse" />
+            ))}
+          </div>
+        </div>
+      ) : modeFilteredRestaurants.length > 0 ? (
         <div className="mb-8">
           <RestaurantCarousel
-            title={useNearby ? `Restaurants Near ${locationLabel} (${displayRestaurants.length})` : 'Restaurants'}
-            restaurants={displayRestaurants}
+            title={useNearby ? `Restaurants Near ${locationLabel} (${modeFilteredRestaurants.length})` : `Restaurants (${modeFilteredRestaurants.length})`}
+            restaurants={modeFilteredRestaurants}
             href="/restaurants"
           />
         </div>
-      ) : isFiltered ? (
-        <div className="mb-8 py-8">
-          <h2 className="text-2xl font-bold mb-3">Restaurants</h2>
-          <p className="text-muted-foreground text-sm">No restaurants found within this distance.</p>
+      ) : (isFiltered || deliveryMode !== 'all') ? (
+        <div className="mb-8 py-6 px-4 bg-muted/20 rounded-2xl border border-dashed border-muted text-center">
+          <h2 className="text-xl font-bold mb-1">Restaurants</h2>
+          <p className="text-muted-foreground text-sm">
+            {deliveryMode !== 'all'
+              ? `No restaurants currently offering ${deliveryMode === 'delivery' ? 'Delivery' : 'Pickup'}.`
+              : 'No restaurants found within this distance.'}
+          </p>
         </div>
       ) : null}
 

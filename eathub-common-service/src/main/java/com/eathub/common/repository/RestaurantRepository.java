@@ -17,4 +17,7 @@ public interface RestaurantRepository extends JpaRepository<Restaurant, String> 
 
     @Query("SELECT r FROM Restaurant r LEFT JOIN FETCH r.address LEFT JOIN FETCH r.legalProfile")
     List<Restaurant> findAllWithDetails();
+
+    @Query("SELECT r FROM Restaurant r LEFT JOIN FETCH r.address LEFT JOIN FETCH r.owner")
+    List<Restaurant> findAllForDiscovery();
 }

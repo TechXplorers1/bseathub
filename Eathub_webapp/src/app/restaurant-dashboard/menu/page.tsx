@@ -19,7 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MoreHorizontal, PlusCircle, Loader2 } from 'lucide-react';
+import { MoreHorizontal, PlusCircle, Loader2, Utensils } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { useState, useEffect, useCallback } from 'react';
 import { AddDishDialog, type DishFormValues } from '@/components/dashboard/restaurant/AddDishDialog';
@@ -40,6 +40,7 @@ export default function MenuPage() {
 
   const [restaurantId, setRestaurantId] = useState<string | null>(null);
   const [menuItems, setMenuItems] = useState<ExtendedMenuItem[]>([]);
+  const [isFetchingMenu, setIsFetchingMenu] = useState(true);
   const [isAddDishDialogOpen, setIsAddDishDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ExtendedMenuItem | null>(null);
   const [isOfferDialogOpen, setIsOfferDialogOpen] = useState(false);
@@ -49,6 +50,8 @@ export default function MenuPage() {
     const id = localStorage.getItem("restaurantId");
     if (id) {
        setRestaurantId(id);
+    } else {
+       setIsFetchingMenu(false);
     }
   }, []);
 
@@ -56,6 +59,7 @@ export default function MenuPage() {
   const refreshMenu = useCallback(async () => {
     if (!restaurantId) return;
 
+    setIsFetchingMenu(true);
     try {
       const data = await fetchItemsByRestaurant(restaurantId);
 
@@ -63,6 +67,7 @@ export default function MenuPage() {
         id: item.id,
         name: item.name,
         price: item.price,
+        category: item.category || item.categoryName || "",
         status: item.status ?? "Available",
         isSpecial: item.isSpecial ?? false,
         imageUrl: item.imageId || item.imageUrl || "/placeholder-food.jpg",
@@ -80,8 +85,15 @@ export default function MenuPage() {
       }));
 
       setMenuItems(mappedItems);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Failed to refresh menu:", error);
+      toast({
+        title: "Could not load menu",
+        description: error?.message || "Restaurant not found in database. Please log out and sign in again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsFetchingMenu(false);
     }
   }, [restaurantId]);
 
@@ -94,7 +106,9 @@ export default function MenuPage() {
 
   const handleAddDish = async (formData: DishFormValues) => {
     try {
-      if (!restaurantId) return;
+      if (!restaurantId) {
+        throw new Error("No restaurant ID found in session. Please log out and register/log in again.");
+      }
 
       const payload = {
         name: formData.name,
@@ -105,6 +119,16 @@ export default function MenuPage() {
         isSpecial: formData.isSpecial,
         imageUrl: formData.imageUrl || ""
       };
+
+      // Duplicate check
+      const isDuplicate = menuItems.some(item => 
+        item.name.toLowerCase() === formData.name.toLowerCase() && 
+        (!editingItem || item.id !== editingItem.id)
+      );
+
+      if (isDuplicate) {
+        throw new Error("You already have an item with this name in your menu.");
+      }
 
       // ✅ EDIT MODE
       if (editingItem) {
@@ -118,7 +142,6 @@ export default function MenuPage() {
           imageUrl: updated.imageId || "/placeholder-food.jpg"
         };
         setMenuItems(prev => prev.map(i => i.id === mappedUpdated.id ? { ...i, ...mappedUpdated } : i));
-        toast({ title: "Dish updated successfully" });
       }
       // ✅ ADD MODE
       else {
@@ -132,7 +155,6 @@ export default function MenuPage() {
           imageUrl: added.imageId || "/placeholder-food.jpg"
         };
         setMenuItems(prev => [...prev, mappedAdded]);
-        toast({ title: "Dish added successfully" });
       }
 
       setEditingItem(null);
@@ -140,6 +162,7 @@ export default function MenuPage() {
 
     } catch (e) {
       console.error("SAVE DISH ERROR:", e);
+      throw e;
     }
   };
 
@@ -214,23 +237,27 @@ export default function MenuPage() {
     }
   };
 
-  if (loading && !menuItems.length) {
-    return <div className="flex justify-center p-10"><Loader2 className="animate-spin" /></div>;
-  }
-
   return (
     <>
       <Card>
         <CardHeader>
-          <div className="flex justify-between items-center">
-            <div>
-              <CardTitle>Menu Management</CardTitle>
-              <CardDescription>
+          <div className="flex justify-between items-center gap-3">
+            <div className="min-w-0">
+              <CardTitle className="text-xl sm:text-2xl font-bold tracking-tight">Menu Management</CardTitle>
+              <CardDescription className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 Add, edit, or delete your food items.
               </CardDescription>
             </div>
-            <Button onClick={() => setIsAddDishDialogOpen(true)}>
-              <PlusCircle className="mr-2 h-4 w-4" /> Add New Dish
+            <Button
+              onClick={() => {
+                setEditingItem(null);
+                setIsAddDishDialogOpen(true);
+              }}
+              className="h-10 w-10 sm:h-10 sm:w-auto p-0 sm:px-4 shrink-0 rounded-xl"
+              aria-label="Add New Dish"
+            >
+              <PlusCircle className="h-5 w-5 sm:mr-2 sm:h-4 sm:w-4" />
+              <span className="hidden sm:inline">Add New Dish</span>
             </Button>
           </div>
         </CardHeader>
@@ -241,16 +268,31 @@ export default function MenuPage() {
                 <TableHead className="hidden w-[100px] sm:table-cell">Image</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Featured Item</TableHead>
+                <TableHead className="whitespace-nowrap">Featured</TableHead>
                 <TableHead className="hidden md:table-cell">Price</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {menuItems.length === 0 ? (
+              {isFetchingMenu ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
-                    No dishes found. Add your first dish to see it here.
+                  <TableCell colSpan={6} className="text-center py-16">
+                    <div className="flex flex-col items-center justify-center gap-3">
+                      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                      <p className="text-sm font-semibold text-muted-foreground animate-pulse">
+                        Loading your menu items...
+                      </p>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : menuItems.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Utensils className="h-10 w-10 text-muted-foreground/30 mb-1" />
+                      <p className="font-semibold text-foreground">No dishes found</p>
+                      <p className="text-sm text-muted-foreground">Add your first dish to see it here.</p>
+                    </div>
                   </TableCell>
                 </TableRow>
               ) : (
@@ -335,6 +377,13 @@ export default function MenuPage() {
           setEditingItem(null);
         }}
         onAddDish={handleAddDish}
+        existingCategories={Array.from(
+          new Set(
+            menuItems
+              .map((i) => i.category || (i as any).categoryName)
+              .filter((c): c is string => Boolean(c && c.trim()))
+          )
+        )}
         defaultValues={
           editingItem
             ? {
@@ -358,17 +407,28 @@ export default function MenuPage() {
         onSave={handleSaveOffer}
         itemName={selectedOfferItem?.name || ""}
         allMenuItems={menuItems.map(i => ({ id: i.id, name: i.name }))}
-        initialData={selectedOfferItem ? {
-          isOnOffer: (selectedOfferItem as any).isOnOffer,
-          offerType: (selectedOfferItem as any).offerType,
-          offerValue: (selectedOfferItem as any).offerValue,
-          offerDescription: (selectedOfferItem as any).offerDescription,
-          startDate: (selectedOfferItem as any).offerStartDate,
-          endDate: (selectedOfferItem as any).offerEndDate,
-          startTime: (selectedOfferItem as any).offerStartTime,
-          endTime: (selectedOfferItem as any).offerEndTime,
-          ...(selectedOfferItem.offerMetaData ? JSON.parse(selectedOfferItem.offerMetaData) : {})
-        } : undefined}
+        initialData={selectedOfferItem ? (() => {
+          let meta = {};
+          try {
+            if (typeof selectedOfferItem.offerMetaData === 'string') {
+              meta = JSON.parse(selectedOfferItem.offerMetaData);
+            } else if (typeof selectedOfferItem.offerMetaData === 'object' && selectedOfferItem.offerMetaData !== null) {
+              meta = selectedOfferItem.offerMetaData;
+            }
+          } catch (e) {}
+
+          return {
+            isOnOffer: (selectedOfferItem as any).isOnOffer ?? false,
+            offerType: (selectedOfferItem as any).offerType ?? 'Percentage Discount',
+            offerValue: (selectedOfferItem as any).offerValue,
+            offerDescription: (selectedOfferItem as any).offerDescription,
+            startDate: (selectedOfferItem as any).offerStartDate,
+            endDate: (selectedOfferItem as any).offerEndDate,
+            startTime: (selectedOfferItem as any).offerStartTime,
+            endTime: (selectedOfferItem as any).offerEndTime,
+            ...meta
+          };
+        })() : undefined}
       />
     </>
   );

@@ -30,7 +30,7 @@ public class ChefManagementService {
     // ================= CHEF PROFILE =================
     public List<ChefResponseDTO> getAllChefs() {
         return chefRepository.findAllWithDetails().stream()
-                .map(this::mapToResponse)
+                .map(this::mapToSummaryResponse)
                 .collect(Collectors.toList());
     }
 
@@ -199,6 +199,12 @@ public class ChefManagementService {
             address.setLongitude(dto.getLongitude());
         }
 
+        if (address.getLatitude() == null || address.getLongitude() == null) {
+            double[] coords = DataMigrationService.resolveCityCoordinates(address.getCity(), chef.getId() != null ? chef.getId().hashCode() : 0);
+            address.setLatitude(coords[0]);
+            address.setLongitude(coords[1]);
+        }
+
         chefAddressRepository.save(address);
         return mapToResponse(chef);
     }
@@ -348,6 +354,49 @@ public class ChefManagementService {
                 .imageId(service.getImageId())
                 .status(service.getStatus())
                 .build();
+    }
+
+    public ChefResponseDTO mapToSummaryResponse(Chef chef) {
+        ChefResponseDTO dto = new ChefResponseDTO();
+        dto.setId(chef.getId());
+        if (chef.getOwner() != null) {
+            dto.setOwnerId(chef.getOwner().getId());
+        }
+        dto.setName(chef.getName());
+        dto.setBio(chef.getBio());
+        dto.setExperience(chef.getExperience());
+        dto.setAvatarUrl(chef.getAvatarUrl());
+        dto.setCoverImageId(chef.getCoverImageId());
+        dto.setRating(chef.getRating());
+        dto.setReviews(chef.getReviewsCount());
+        dto.setSlug(chef.getSlug());
+        dto.setSpecialty(chef.getSpecialty() != null ? chef.getSpecialty() : "General");
+        dto.setIsActive(chef.getIsActive());
+        dto.setWorkingHours(chef.getWorkingHours());
+
+        if (chef.getAddress() != null) {
+            dto.setAddressLine1(chef.getAddress().getAddressLine1());
+            dto.setAddressLine2(chef.getAddress().getAddressLine2());
+            dto.setHouseNumber(chef.getAddress().getAddressLine1());
+            dto.setStreetName(chef.getAddress().getAddressLine2());
+            dto.setCity(chef.getAddress().getCity());
+            dto.setState(chef.getAddress().getState());
+            dto.setPostalCode(chef.getAddress().getPostalCode());
+            dto.setCountry(chef.getAddress().getCountry());
+            dto.setLatitude(chef.getAddress().getLatitude());
+            dto.setLongitude(chef.getAddress().getLongitude());
+        }
+
+        dto.setFullName(chef.getFullName());
+        dto.setContactNumber(chef.getContactNumber());
+        dto.setCountryCode(chef.getCountryCode());
+        dto.setCuisines(chef.getCuisines());
+        dto.setDeliveryAvailability(chef.getDeliveryAvailability());
+        dto.setBasePrice(chef.getBasePrice());
+        dto.setWorkType(chef.getWorkType());
+        dto.setSocialLinks(chef.getSocialLinks());
+        dto.setPreference("Veg & Non-Veg");
+        return dto;
     }
 
     public ChefResponseDTO mapToResponse(Chef chef) {

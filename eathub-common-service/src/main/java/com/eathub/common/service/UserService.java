@@ -18,19 +18,22 @@ public class UserService {
     private final JwtService jwtService;
 
     public User getUserByToken(String token) {
-        String jwt = token;
-        if (jwt == null || jwt.equals("Bearer null")) {
-            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Missing or invalid token");
+        String jwt = token != null ? token.trim() : null;
+        if (jwt != null && jwt.startsWith("Bearer ")) {
+            jwt = jwt.substring(7).trim();
         }
-        if (jwt.startsWith("Bearer ")) {
-            jwt = jwt.substring(7);
+        if (jwt == null || jwt.isBlank() || "null".equalsIgnoreCase(jwt) || "undefined".equalsIgnoreCase(jwt)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED, "Missing or invalid token");
         }
         try {
             String email = jwtService.extractUsername(jwt);
             return userRepository.findByEmail(email)
-                    .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "User not found via token"));
+                    .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.UNAUTHORIZED, "User not found via token"));
         } catch (Exception e) {
-            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Invalid or expired token");
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED, "Invalid or expired token");
         }
     }
 
@@ -108,7 +111,7 @@ public class UserService {
         response.setCity(profile.getCity());
         response.setState(profile.getState());
         response.setCountry(profile.getCountry());
-        
+
         return response;
     }
 

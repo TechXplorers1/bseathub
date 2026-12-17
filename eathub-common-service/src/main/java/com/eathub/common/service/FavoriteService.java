@@ -74,19 +74,19 @@ public class FavoriteService {
 
         if ("RESTAURANT".equalsIgnoreCase(targetType)) {
             return restaurantRepository.findAllById(ids).stream()
-                    .map(restaurantService::mapToResponseDTO)
+                    .map(restaurantService::mapSummaryEntityToDTO)
                     .map(Object.class::cast)
                     .collect(Collectors.toList());
         }
         if ("HOME_FOOD".equalsIgnoreCase(targetType)) {
             return homeFoodProviderRepository.findAllById(ids).stream()
-                    .map(homeFoodService::mapToDTO)
+                    .map(homeFoodService::mapSummaryEntityToDTO)
                     .map(Object.class::cast)
                     .collect(Collectors.toList());
         }
         if ("CHEF".equalsIgnoreCase(targetType)) {
             return chefRepository.findAllById(ids).stream()
-                    .map(chefService::mapToResponse)
+                    .map(chefService::mapToSummaryResponse)
                     .map(Object.class::cast)
                     .collect(Collectors.toList());
         }

@@ -4,7 +4,6 @@ import com.eathub.common.dto.HomeFoodProfileUpdateDTO;
 import com.eathub.common.dto.HomeFoodRequestDTO;
 import com.eathub.common.dto.MenuItemRequestDTO;
 import com.eathub.common.dto.HomeFoodResponseDTO;
-import com.eathub.common.repository.HomeFoodProviderRepository;
 import com.eathub.common.service.HomeFoodService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -18,7 +17,6 @@ import java.util.List;
 
 public class HomeFoodController {
     private final HomeFoodService homeFoodService;
-    private final HomeFoodProviderRepository repository;
 
     @GetMapping
     public List<HomeFoodResponseDTO> getAll() {
@@ -32,10 +30,7 @@ public class HomeFoodController {
 
     @GetMapping("/slug/{slug}")
     public HomeFoodResponseDTO getBySlug(@PathVariable String slug) {
-        return repository.findBySlug(slug)
-                .or(() -> repository.findById(slug))
-                .map(homeFoodService::mapToDTO)
-                .orElseThrow(() -> new RuntimeException("Home food provider not found with slug or ID: " + slug));
+        return homeFoodService.getHomeFoodBySlug(slug);
     }
 
     @PostMapping("/register")

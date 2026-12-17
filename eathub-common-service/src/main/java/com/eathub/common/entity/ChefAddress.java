@@ -15,7 +15,7 @@ public class ChefAddress {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
-    @OneToOne
+    @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "chef_id")
     private Chef chef;
 

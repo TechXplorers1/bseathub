@@ -16,7 +16,7 @@ public class HomeFoodAddress {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
-    @OneToOne
+    @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "home_food_id")
     private HomeFoodProvider homeFoodProvider;
 

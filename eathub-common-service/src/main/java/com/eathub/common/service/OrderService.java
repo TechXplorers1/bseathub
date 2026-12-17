@@ -2,8 +2,10 @@ package com.eathub.common.service;
 
 import com.eathub.common.dto.OrderDTO.*;
 import com.eathub.common.entity.*;
+import com.eathub.common.event.NotificationPushEvent;
 import com.eathub.common.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,7 +14,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,7 +31,8 @@ public class OrderService {
     private final UserRepository userRepository;
     private final RestaurantRepository restaurantRepository;
     private final HomeFoodProviderRepository homeFoodRepository;
-    private final FirebaseService firebaseService;
+    private final MenuItemRepository menuItemRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final UserService userService;
     private final OrderStatusHistoryRepository historyRepository;
     private final NotificationHistoryService notificationHistoryService;
@@ -87,17 +92,64 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Providers cannot order their own items.");
         }
 
-        // ── Build Order Items ───────────────────────────────────────────────
-        List<OrderItem> items = request.getItems().stream().map(itemReq -> OrderItem.builder()
-                .order(order)
-                .itemName(itemReq.getItemName())
-                .itemType(itemReq.getItemType())
-                .itemRefId(itemReq.getItemRefId())
-                .quantity(itemReq.getQuantity())
-                .unitPrice(itemReq.getUnitPrice())
-                .totalPrice(itemReq.getTotalPrice())
-                .build()).collect(Collectors.toList());
+        // ── Build & Authoritatively Price Order Items Server-Side ───────────
+        List<String> itemRefIds = request.getItems().stream()
+                .map(OrderItemRequest::getItemRefId)
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .collect(Collectors.toList());
 
+        Map<String, MenuItem> menuItemsById = itemRefIds.isEmpty()
+                ? Map.of()
+                : menuItemRepository.findAllById(itemRefIds).stream()
+                        .collect(Collectors.toMap(MenuItem::getId, Function.identity()));
+
+        List<OrderItem> items = new ArrayList<>();
+        double computedSubtotal = 0.0;
+
+        for (OrderItemRequest itemReq : request.getItems()) {
+            int qty = (itemReq.getQuantity() != null && itemReq.getQuantity() > 0) ? itemReq.getQuantity() : 1;
+            MenuItem dbItem = itemReq.getItemRefId() != null ? menuItemsById.get(itemReq.getItemRefId()) : null;
+
+            double authoritativeUnitPrice;
+            String authoritativeName = itemReq.getItemName();
+            if (dbItem != null) {
+                authoritativeName = dbItem.getName();
+                authoritativeUnitPrice = resolveEffectiveUnitPrice(dbItem);
+            } else {
+                double reqUnit = itemReq.getUnitPrice() != null ? Math.max(0.0, itemReq.getUnitPrice()) : 0.0;
+                authoritativeUnitPrice = reqUnit;
+            }
+
+            double lineTotal = roundTwoDecimals(authoritativeUnitPrice * qty);
+            computedSubtotal += lineTotal;
+
+            items.add(OrderItem.builder()
+                    .order(order)
+                    .itemName(authoritativeName)
+                    .itemType(itemReq.getItemType())
+                    .itemRefId(itemReq.getItemRefId())
+                    .quantity(qty)
+                    .unitPrice(authoritativeUnitPrice)
+                    .totalPrice(lineTotal)
+                    .build());
+        }
+
+        computedSubtotal = roundTwoDecimals(computedSubtotal);
+        boolean isSelfPickup = "Self Pickup".equalsIgnoreCase(
+                request.getDeliveryAddress() != null ? request.getDeliveryAddress().trim() : "");
+        double computedTax = roundTwoDecimals(computedSubtotal * 0.05);
+        double computedDeliveryFee = isSelfPickup ? 0.0 : 25.0;
+        double computedPlatformFee = (double) Math.round(computedSubtotal * 0.04);
+        double computedDiscount = 0.0;
+        double computedTotal = roundTwoDecimals(computedSubtotal + computedTax + computedDeliveryFee + computedPlatformFee - computedDiscount);
+
+        order.setSubtotalAmount(computedSubtotal);
+        order.setTaxAmount(computedTax);
+        order.setDeliveryFee(computedDeliveryFee);
+        order.setPlatformFee(computedPlatformFee);
+        order.setDiscountAmount(computedDiscount);
+        order.setTotalAmount(computedTotal);
         order.setItems(items);
 
         Order savedOrder = orderRepository.save(order);
@@ -105,10 +157,10 @@ public class OrderService {
         // ── Record History ──────────────────────────────────────────────────
         recordStatusHistory(savedOrder, "SYSTEM", "Order created");
 
-        // RE-FETCH to ensure eager items are present in the response
-        savedOrder = orderRepository.findById(savedOrder.getId()).orElse(savedOrder);
+        // RE-FETCH with details to ensure eager items & customer are loaded inside tx
+        savedOrder = orderRepository.findWithDetailsById(savedOrder.getId()).orElse(savedOrder);
 
-        // ── Send Notification to Provider ──────────────────────────────────
+        // ── Publish Async Notification Event (sent after DB commit) ──────────
         try {
             owner = null;
             String brandName = "New Order";
@@ -138,13 +190,41 @@ public class OrderService {
                     data.put("type", "ORDER");
                     data.put("referenceId", savedOrder.getId());
                 }
-                firebaseService.sendNotification(owner.getFcmToken(), title, body, data);
+                eventPublisher.publishEvent(new NotificationPushEvent(owner.getFcmToken(), title, body, data));
             }
         } catch (Exception e) {
             System.err.println("Failed to send order notification: " + e.getMessage());
         }
 
         return toResponse(savedOrder);
+    }
+
+    private double resolveEffectiveUnitPrice(MenuItem item) {
+        double basePrice = item.getPrice() != null ? Math.max(0.0, item.getPrice()) : 0.0;
+        Offer offer = item.getOffer();
+        if (offer == null || !Boolean.TRUE.equals(offer.getIsActive()) || offer.getValue() == null || offer.getValue() <= 0) {
+            return basePrice;
+        }
+        String rawType = offer.getType() != null ? offer.getType().trim() : "";
+        String lowerType = rawType.toLowerCase();
+        double val = offer.getValue();
+        boolean isPercentage = lowerType.contains("percent") || rawType.endsWith("%");
+        boolean isFixed = lowerType.contains("fixed") || lowerType.contains("amount") || rawType.startsWith("$");
+        double discounted = basePrice;
+        if (isPercentage) {
+            discounted = Math.max(0.0, basePrice * (1.0 - val / 100.0));
+        } else if (isFixed) {
+            discounted = Math.max(0.0, basePrice - val);
+        } else if (val <= 100.0) {
+            discounted = Math.max(0.0, basePrice * (1.0 - val / 100.0));
+        } else {
+            discounted = Math.max(0.0, basePrice - val);
+        }
+        return roundTwoDecimals(discounted);
+    }
+
+    private double roundTwoDecimals(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 
     // ─── Customer Queries ────────────────────────────────────────────────────
@@ -159,8 +239,14 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
+    public List<OrderResponse> getAllOrders() {
+        return orderRepository.findTop200ByOrderByOrderPlacedAtDesc()
+                .stream().map(this::toResponse).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
     public OrderResponse getOrderById(String orderId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findWithDetailsById(orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found: " + orderId));
         return toResponse(order);
     }
@@ -276,7 +362,7 @@ public class OrderService {
                         data.put("type", "ORDER");
                         data.put("referenceId", updatedOrder.getId());
                     }
-                    firebaseService.sendNotification(updatedOrder.getCustomer().getFcmToken(), title, body, data);
+                    eventPublisher.publishEvent(new NotificationPushEvent(updatedOrder.getCustomer().getFcmToken(), title, body, data));
                 }
             } catch (Exception e) {
                 System.err.println("Failed to send status update notification: " + e.getMessage());
@@ -337,7 +423,7 @@ public class OrderService {
                     data.put("type", "ORDER");
                     data.put("referenceId", savedOrder.getId());
                 }
-                firebaseService.sendNotification(notifyUser.getFcmToken(), title, body, data);
+                eventPublisher.publishEvent(new NotificationPushEvent(notifyUser.getFcmToken(), title, body, data));
             }
         } catch (Exception e) {
             System.err.println("Failed to notify of cancellation: " + e.getMessage());
@@ -382,7 +468,7 @@ public class OrderService {
                                 data.put("type", "ORDER");
                                 data.put("referenceId", order.getId());
                             }
-                            firebaseService.sendNotification(owner.getFcmToken(), title, body, data);
+                            eventPublisher.publishEvent(new NotificationPushEvent(owner.getFcmToken(), title, body, data));
                         }
                     });
                 }

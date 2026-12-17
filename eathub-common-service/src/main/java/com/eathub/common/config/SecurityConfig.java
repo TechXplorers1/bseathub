@@ -43,6 +43,7 @@ public class SecurityConfig {
                                 "/v1/chef-bookings/**",
                                 "/v1/favorites/**",
                                 "/v1/notifications/**",
+                                "/v1/support/**",
                                 "/uploads/**")
                         .permitAll()
                         .anyRequest().authenticated());

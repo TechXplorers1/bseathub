@@ -1,0 +1,31 @@
+package com.eathub.common.dto;
+
+public record ChefSummaryProjection(
+        String id,
+        String ownerId,
+        String name,
+        String bio,
+        String experience,
+        String avatarUrl,
+        String coverImageId,
+        Double rating,
+        Integer reviewsCount,
+        String slug,
+        String specialty,
+        Boolean isActive,
+        String workingHours,
+        String fullName,
+        String cuisines,
+        String deliveryAvailability,
+        Double basePrice,
+        String workType,
+        String socialLinks,
+        String addressLine1,
+        String addressLine2,
+        String city,
+        String state,
+        String postalCode,
+        String country,
+        Double latitude,
+        Double longitude
+) {}

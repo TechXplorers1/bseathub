@@ -412,7 +412,7 @@ CREATE TABLE IF NOT EXISTS users_profile (
 -- Fix profile save 500 error by changing users avatar_url to TEXT
 ALTER TABLE users ALTER COLUMN avatar_url TYPE TEXT;
 
--- changeset eathub:1.1.9
+-- changeset eathub:1.1.9 validCheckSum:ANY logicalFilePath:db/changelog/db.changelog-master.sql
 -- Add menu and signature dish support to chef_services
 ALTER TABLE chef_services ADD COLUMN IF NOT EXISTS item_type VARCHAR(50);
 ALTER TABLE chef_services ADD COLUMN IF NOT EXISTS is_signature BOOLEAN DEFAULT FALSE;
@@ -423,7 +423,7 @@ ALTER TABLE chef_services ADD COLUMN IF NOT EXISTS image_id TEXT;
 -- This prevents the cast failure: "We will negotiate with the client 1 to 1"
 UPDATE chef_services 
 SET is_negotiable = TRUE, base_price = '0' 
-WHERE base_price IS NOT NULL AND base_price !~ '^([0-9]+[.]?[0-9]*|[.][0-9]+)$';
+WHERE base_price IS NOT NULL AND base_price::text !~ '^([0-9]+[.]?[0-9]*|[.][0-9]+)$';
 
 -- Convert base_price to FLOAT for numeric operations
 ALTER TABLE chef_services ALTER COLUMN base_price TYPE FLOAT USING base_price::double precision;
@@ -567,3 +567,44 @@ CREATE INDEX IF NOT EXISTS idx_offers_menu_item ON offers(menu_item_id);
 -- changeset eathub:2.5.0
 -- Add event_time to chef_bookings
 ALTER TABLE chef_bookings ADD COLUMN IF NOT EXISTS event_time VARCHAR(255);
+
+-- changeset eathub:2.6.0
+-- Create support_tickets table for partner issue emails to admin
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id VARCHAR(36) PRIMARY KEY,
+    partner_type VARCHAR(50),
+    partner_id VARCHAR(255),
+    partner_name VARCHAR(255),
+    sender_name VARCHAR(255),
+    sender_email VARCHAR(255) NOT NULL,
+    sender_phone VARCHAR(100),
+    category VARCHAR(100) NOT NULL,
+    priority VARCHAR(50) NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    description TEXT NOT NULL,
+    order_reference VARCHAR(255),
+    admin_email VARCHAR(255),
+    status VARCHAR(50) DEFAULT 'OPEN',
+    email_sent BOOLEAN DEFAULT FALSE,
+    email_error TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_tickets_partner ON support_tickets(partner_id);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_sender_email ON support_tickets(sender_email);
+
+-- changeset eathub:2.7.0
+-- Add missing foreign-key & lookup indexes and drop legacy empty compliance table
+CREATE INDEX IF NOT EXISTS idx_menu_categories_restaurant ON menu_categories(restaurant_id);
+CREATE INDEX IF NOT EXISTS idx_menu_categories_home_food ON menu_categories(home_food_id);
+CREATE INDEX IF NOT EXISTS idx_menu_items_category ON menu_items(category_id);
+CREATE INDEX IF NOT EXISTS idx_menu_items_restaurant ON menu_items(restaurant_id);
+CREATE INDEX IF NOT EXISTS idx_menu_items_home_food ON menu_items(home_food_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_restaurants_owner ON restaurants(owner_id);
+CREATE INDEX IF NOT EXISTS idx_home_food_providers_owner ON home_food_providers(owner_id);
+CREATE INDEX IF NOT EXISTS idx_chefs_owner ON chefs(owner_id);
+CREATE INDEX IF NOT EXISTS idx_chef_services_chef ON chef_services(chef_id);
+CREATE INDEX IF NOT EXISTS idx_chef_bookings_chef ON chef_bookings(chef_id);
+CREATE INDEX IF NOT EXISTS idx_chef_bookings_customer ON chef_bookings(customer_id);
+DROP TABLE IF EXISTS home_food_compliance;

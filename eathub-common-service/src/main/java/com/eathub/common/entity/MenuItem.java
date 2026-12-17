@@ -47,7 +47,7 @@ public class MenuItem {
     
     private String status;
 
-    @OneToOne(mappedBy = "menuItem", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
+    @OneToOne(mappedBy = "menuItem", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private Offer offer;
 
     // Transient fields for discovery/frontend convenience

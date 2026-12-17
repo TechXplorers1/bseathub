@@ -1,27 +1,32 @@
 package com.eathub.common.controller;
 
-import com.eathub.common.entity.Restaurant;
-import com.eathub.common.entity.HomeFoodProvider;
-import com.eathub.common.entity.MenuItem;
-import com.eathub.common.entity.Chef;
-import com.eathub.common.dto.RestaurantResponseDTO;
+import com.eathub.common.dto.ChefResponseDTO;
 import com.eathub.common.dto.HomeFoodResponseDTO;
 import com.eathub.common.dto.MenuItemDTO;
-import com.eathub.common.service.RestaurantService;
-import com.eathub.common.service.HomeFoodService;
-import com.eathub.common.service.DataMigrationService;
-import com.eathub.common.repository.MenuItemRepository;
+import com.eathub.common.dto.RestaurantResponseDTO;
+import com.eathub.common.entity.Chef;
+import com.eathub.common.entity.HomeFoodProvider;
+import com.eathub.common.entity.MenuItem;
+import com.eathub.common.entity.Offer;
+import com.eathub.common.entity.Restaurant;
 import com.eathub.common.repository.ChefRepository;
-import com.eathub.common.repository.RestaurantRepository;
 import com.eathub.common.repository.HomeFoodProviderRepository;
+import com.eathub.common.repository.MenuItemRepository;
+import com.eathub.common.repository.RestaurantRepository;
+import com.eathub.common.service.ChefManagementService;
+import com.eathub.common.service.DataMigrationService;
+import com.eathub.common.service.HomeFoodService;
+import com.eathub.common.service.MenuService;
+import com.eathub.common.service.RestaurantService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.stream.Collectors;
@@ -29,7 +34,6 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/v1/discovery")
 @RequiredArgsConstructor
-
 public class DiscoveryController {
 
     private final MenuItemRepository menuItemRepository;
@@ -38,61 +42,39 @@ public class DiscoveryController {
     private final HomeFoodProviderRepository homeFoodRepository;
     private final RestaurantService restaurantService;
     private final HomeFoodService homeFoodService;
+    private final ChefManagementService chefManagementService;
+    private final MenuService menuService;
 
     @GetMapping("/category/{title}")
+    @Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getProvidersByCategory(@PathVariable String title) {
         try {
             String searchTitle = title.trim();
             List<Restaurant> rawRestaurants = menuItemRepository.findRestaurantsByCategory(searchTitle);
             List<HomeFoodProvider> rawHomeFoods = menuItemRepository.findHomeFoodProvidersByCategory(searchTitle);
             List<MenuItem> rawItems = menuItemRepository.findMenuItemsByCategory(searchTitle);
-            List<Chef> rawChefs = chefRepository.findChefsByCategory(searchTitle);
+            List<ChefResponseDTO> chefs = chefRepository.findChefsByCategorySummary(searchTitle).stream()
+                    .map(chefManagementService::mapSummaryProjectionToDTO)
+                    .collect(Collectors.toList());
 
-            System.out.println("Discovery: " + searchTitle + " -> " + rawItems.size() + " items found");
-
-            // Convert to DTOs to avoid circular dependencies and huge payloads
             List<RestaurantResponseDTO> restaurants = rawRestaurants.stream()
-                    .map(restaurantService::mapToResponseDTO)
+                    .map(restaurantService::mapSummaryEntityToDTO)
                     .collect(Collectors.toList());
 
             List<HomeFoodResponseDTO> homeFoods = rawHomeFoods.stream()
-                    .map(homeFoodService::mapToDTO)
+                    .map(homeFoodService::mapSummaryEntityToDTO)
                     .collect(Collectors.toList());
 
             List<MenuItemDTO> items = rawItems.stream()
                     .filter(item -> item.getStatus() == null || !"Out of Stock".equalsIgnoreCase(item.getStatus().trim()))
-                    .map(item -> {
-                        MenuItemDTO dto = MenuItemDTO.builder()
-                                .id(item.getId())
-                                .name(item.getName())
-                                .description(item.getDescription())
-                                .price(item.getPrice())
-                                .status(item.getStatus())
-                                .isSpecial(item.getIsSpecial())
-                                .imageId(item.getImageId())
-                                .category(item.getCategory() != null ? item.getCategory().getTitle() : "General")
-                                .build();
-                        
-                        if (item.getRestaurant() != null) {
-                            dto.setProviderName(item.getRestaurant().getName());
-                            dto.setProviderId(item.getRestaurant().getId());
-                            dto.setProviderType("restaurant");
-                            dto.setProviderSlug(item.getRestaurant().getSlug());
-                        } else if (item.getHomeFood() != null) {
-                            dto.setProviderName(item.getHomeFood().getBrandName());
-                            dto.setProviderId(item.getHomeFood().getId());
-                            dto.setProviderType("home-food");
-                            dto.setProviderSlug(item.getHomeFood().getSlug());
-                        }
-                        return dto;
-                    })
+                    .map(menuService::mapToDTO)
                     .collect(Collectors.toList());
 
             Map<String, Object> response = new HashMap<>();
             response.put("restaurants", restaurants);
             response.put("homeFoods", homeFoods);
             response.put("items", items);
-            response.put("chefs", rawChefs != null ? rawChefs : Collections.emptyList());
+            response.put("chefs", chefs);
             response.put("categoryName", searchTitle);
 
             return ResponseEntity.ok(response);
@@ -103,6 +85,32 @@ public class DiscoveryController {
         }
     }
 
+    @GetMapping("/search")
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> searchCatalog(@RequestParam("q") String q) {
+        String query = q != null ? q.trim() : "";
+        if (query.isEmpty()) {
+            return ResponseEntity.ok(Map.of("items", List.of()));
+        }
+        List<MenuItemDTO> items = menuItemRepository
+                .searchCatalogItems(query, PageRequest.of(0, 24))
+                .stream()
+                .map(menuService::mapToDTO)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(Map.of("items", items));
+    }
+
+    @GetMapping("/popular-dishes")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<MenuItemDTO>> getPopularDishes() {
+        List<MenuItemDTO> items = menuItemRepository
+                .searchCatalogItems("", PageRequest.of(0, 12))
+                .stream()
+                .map(menuService::mapToDTO)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(items);
+    }
+
     /**
      * Returns providers sorted by distance from the given lat/lng.
      * Providers without coordinates are included at the end with distance = null.
@@ -111,6 +119,7 @@ public class DiscoveryController {
      * @param radius  Max radius in km (default 50)
      */
     @GetMapping("/nearby")
+    @Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getNearbyProviders(
             @RequestParam double lat,
             @RequestParam double lng,
@@ -129,6 +138,7 @@ public class DiscoveryController {
                 item.put("imageId", r.getImageId());
                 item.put("avgDeliveryTime", r.getAvgDeliveryTime());
                 item.put("isOpen", r.getIsOpen());
+                item.put("businessModel", r.getBusinessModel());
                 Double provLat = null, provLng = null;
                 String city = null;
                 if (r.getAddress() != null) {
@@ -172,6 +182,7 @@ public class DiscoveryController {
                 item.put("imageId", p.getImageId());
                 item.put("avgDeliveryTime", p.getAvgDeliveryTime());
                 item.put("isOpen", p.getIsActive());
+                item.put("deliveryAvailability", p.getDeliveryAvailability());
                 Double provLat = null, provLng = null;
                 String city = null;
                 if (p.getAddress() != null) {
@@ -213,6 +224,7 @@ public class DiscoveryController {
                 item.put("specialty", c.getSpecialty());
                 item.put("rating", c.getRating());
                 item.put("avatarUrl", c.getAvatarUrl());
+                item.put("deliveryAvailability", c.getDeliveryAvailability());
                 Double provLat = null, provLng = null;
                 String city = null;
                 if (c.getAddress() != null) {

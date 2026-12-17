@@ -2,6 +2,7 @@ package com.eathub.common.service;
 
 import com.eathub.common.dto.ReviewDTO.*;
 import com.eathub.common.entity.*;
+import com.eathub.common.event.NotificationPushEvent;
 import com.eathub.common.repository.ReviewRepository;
 import com.eathub.common.repository.UserRepository;
 import com.eathub.common.repository.ChefRepository;
@@ -9,6 +10,8 @@ import com.eathub.common.repository.RestaurantRepository;
 import com.eathub.common.repository.HomeFoodProviderRepository;
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,11 +30,12 @@ public class ReviewService {
     private final ChefRepository chefRepository;
     private final RestaurantRepository restaurantRepository;
     private final HomeFoodProviderRepository homeFoodRepository;
-    private final FirebaseService firebaseService;
+    private final ApplicationEventPublisher eventPublisher;
     private final NotificationHistoryService notificationHistoryService;
 
     // ── Submit a new review ─────────────────────────────────────────────────
     @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods", "chefs"}, allEntries = true)
     public ReviewResponse submitReview(ReviewRequest request) {
 
         if (request.getRating() == null || request.getRating() < 1.0 || request.getRating() > 5.0) {
@@ -114,7 +118,7 @@ public class ReviewService {
                     data.put("type", "REVIEW");
                     data.put("referenceId", saved.getId());
                 }
-                firebaseService.sendNotification(owner.getFcmToken(), title, body, data);
+                eventPublisher.publishEvent(new NotificationPushEvent(owner.getFcmToken(), title, body, data));
             }
         } catch (Exception e) {
             System.err.println("Failed to notify provider of new review: " + e.getMessage());
@@ -150,6 +154,7 @@ public class ReviewService {
     }
 
     // ── Get all reviews for a provider ─────────────────────────────────────
+    @Transactional(readOnly = true)
     public List<ReviewResponse> getReviewsForProvider(String targetId, String type) {
         return reviewRepository.findByTargetIdAndTargetTypeOrderByCreatedAtDesc(targetId, type)
                 .stream()
@@ -157,6 +162,7 @@ public class ReviewService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<ReviewResponse> getReviewsForOwner(String ownerId, String type) {
         String targetId = ownerId;
         if ("Chef".equalsIgnoreCase(type) || "CHEF".equalsIgnoreCase(type)) {
@@ -179,15 +185,16 @@ public class ReviewService {
     }
 
     // ── Get reviews for a specific item ───────────────────────────
+    @Transactional(readOnly = true)
     public List<ReviewResponse> getReviewsByMenuItemId(String menuItemId) {
-        // Assuming you add a repository method for this
-        return reviewRepository.findAll().stream()
-                .filter(r -> menuItemId.equals(r.getMenuItemId()))
+        return reviewRepository.findByMenuItemIdOrderByCreatedAtDesc(menuItemId)
+                .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
 
     // ── Get reviews submitted by a specific customer ────────────────────────
+    @Transactional(readOnly = true)
     public List<ReviewResponse> getReviewsByCustomer(String customerId) {
         return reviewRepository
                 .findByCustomer_IdOrderByCreatedAtDesc(customerId)
@@ -197,14 +204,17 @@ public class ReviewService {
     }
 
     // ── Check if customer already reviewed a target ─────────────────────────
+    @Transactional(readOnly = true)
     public boolean hasAlreadyReviewed(String customerId, String targetId) {
         return reviewRepository.existsByCustomer_IdAndTargetIdAndMenuItemId(customerId, targetId, null);
     }
 
+    @Transactional(readOnly = true)
     public boolean hasAlreadyReviewed(String customerId, String targetId, String menuItemId) {
         return reviewRepository.existsByCustomer_IdAndTargetIdAndMenuItemId(customerId, targetId, menuItemId);
     }
 
+    @Transactional(readOnly = true)
     public boolean hasAlreadyReviewedByOrder(String orderId) {
         return reviewRepository.existsByOrderId(orderId);
     }
@@ -235,7 +245,7 @@ public class ReviewService {
                     data.put("type", "REVIEW");
                     data.put("referenceId", saved.getId());
                 }
-                firebaseService.sendNotification(customer.getFcmToken(), title, body, data);
+                eventPublisher.publishEvent(new NotificationPushEvent(customer.getFcmToken(), title, body, data));
             }
         } catch (Exception e) {
             System.err.println("Failed to notify customer of review reply: " + e.getMessage());

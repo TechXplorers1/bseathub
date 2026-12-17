@@ -3,6 +3,7 @@ package com.eathub.common.service;
 import com.eathub.common.dto.HomeFoodProfileUpdateDTO;
 import com.eathub.common.dto.HomeFoodRequestDTO;
 import com.eathub.common.dto.HomeFoodResponseDTO;
+import com.eathub.common.dto.HomeFoodSummaryProjection;
 import com.eathub.common.dto.MenuCategoryDTO;
 import com.eathub.common.dto.MenuItemDTO;
 import com.eathub.common.dto.MenuItemRequestDTO;
@@ -10,6 +11,8 @@ import com.eathub.common.entity.*;
 import com.eathub.common.repository.*;
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,21 +33,36 @@ public class HomeFoodService {
     private final MenuItemRepository menuItemRepository;
     private final ImageStorageService imageStorageService;
 
+    @Transactional(readOnly = true)
+    @Cacheable(value = "homeFoods", unless = "#result == null || #result.isEmpty()")
     public List<HomeFoodResponseDTO> getAllHomeFoods() {
-        return repository.findAllWithDetails()
+        return repository.findAllForSummary()
                 .stream()
-                .filter(p -> Boolean.TRUE.equals(p.getIsActive()))
-                .map(this::mapToDTO)
+                .map(this::mapSummaryToDTO)
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public HomeFoodResponseDTO getHomeFoodById(String id) {
-        return repository.findById(id)
-                .map(this::mapToDTO)
+        HomeFoodProvider p = repository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Provider not found"));
+        List<MenuCategory> categories = menuCategoryRepository.findByHomeFoodIdWithItems(p.getId());
+        return mapToDTO(p, categories);
+    }
+
+    @Transactional(readOnly = true)
+    @Cacheable(value = "homeFoods", key = "#slug")
+    public HomeFoodResponseDTO getHomeFoodBySlug(String slug) {
+        HomeFoodProvider p = repository.findBySlug(slug)
+                .or(() -> repository.findByIdWithDetails(slug))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Home food provider not found with slug or ID: " + slug));
+        List<MenuCategory> categories = menuCategoryRepository.findByHomeFoodIdWithItems(p.getId());
+        return mapToDTO(p, categories);
     }
 
     @Transactional
+    @CacheEvict(value = "homeFoods", allEntries = true)
     public HomeFoodResponseDTO registerHomeFoodProvider(HomeFoodRequestDTO dto) {
         User owner = userRepository.findById(dto.getOwnerId())
                 .orElseThrow(() -> new RuntimeException("User not found with ID: " + dto.getOwnerId()));
@@ -66,8 +84,9 @@ public class HomeFoodService {
     }
 
     @Transactional
+    @CacheEvict(value = "homeFoods", allEntries = true)
     public HomeFoodResponseDTO updateProfile(String id, HomeFoodProfileUpdateDTO dto) {
-        HomeFoodProvider p = repository.findById(id)
+        HomeFoodProvider p = repository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Provider not found"));
 
         if (dto.getName() != null) p.setBrandName(dto.getName());
@@ -93,12 +112,28 @@ public class HomeFoodService {
         if (dto.getSpecialtyDishes() != null) p.setSpecialtyDishes(dto.getSpecialtyDishes());
         if (dto.getDeliveryAvailability() != null) p.setDeliveryAvailability(dto.getDeliveryAvailability());
 
-        return mapToDTO(repository.save(p));
+        // Sync User owner display name & phone consistently with Restaurant/Chef services
+        User owner = p.getOwner();
+        if (owner != null) {
+            String updatedDisplayName = (dto.getName() != null && !dto.getName().isBlank())
+                    ? dto.getName()
+                    : dto.getFullName();
+            if (updatedDisplayName != null && !updatedDisplayName.isBlank()) {
+                owner.setName(updatedDisplayName);
+            }
+            if (dto.getContactNumber() != null && !dto.getContactNumber().isBlank()) {
+                owner.setPhone(dto.getContactNumber());
+            }
+            userRepository.save(owner);
+        }
+
+        return mapToDTO(repository.save(p), menuCategoryRepository.findByHomeFoodIdWithItems(p.getId()));
     }
 
     @Transactional
+    @CacheEvict(value = "homeFoods", allEntries = true)
     public HomeFoodResponseDTO updateAddress(String id, HomeFoodProfileUpdateDTO dto) {
-        HomeFoodProvider p = repository.findById(id)
+        HomeFoodProvider p = repository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Provider not found"));
 
         HomeFoodAddress addr = addressRepository.findByHomeFoodProvider_Id(id).orElse(null);
@@ -124,12 +159,13 @@ public class HomeFoodService {
 
         addressRepository.save(addr);
         p.setAddress(addr);
-        return mapToDTO(repository.save(p));
+        return mapToDTO(repository.save(p), List.of());
     }
 
     @Transactional
+    @CacheEvict(value = "homeFoods", allEntries = true)
     public HomeFoodResponseDTO updateLegal(String id, HomeFoodProfileUpdateDTO dto) {
-        HomeFoodProvider p = repository.findById(id)
+        HomeFoodProvider p = repository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Provider not found"));
 
         HomeFoodLegalProfile legal = legalProfileRepository.findByHomeFoodProvider_Id(id).orElse(null);
@@ -151,13 +187,14 @@ public class HomeFoodService {
         // Expansion
         if (dto.getIdProofType() != null) legal.setIdProofType(dto.getIdProofType());
         if (dto.getIdProofNumber() != null) legal.setIdProofNumber(dto.getIdProofNumber());
-        if (dto.getIdProofUrl() != null) legal.setIdProofUrl(dto.getIdProofUrl());
+        if (dto.getIdProofUrl() != null) legal.setIdProofUrl(imageStorageService.storeImageIfBase64(dto.getIdProofUrl()));
 
         legalProfileRepository.save(legal);
-        return mapToDTO(p);
+        return mapToDTO(p, List.of());
     }
 
     @Transactional
+    @CacheEvict(value = "homeFoods", allEntries = true)
     public MenuItemDTO addDish(String providerId, MenuItemRequestDTO dto) {
         HomeFoodProvider provider = repository.findById(providerId.trim())
                 .orElseThrow(() -> new RuntimeException("Provider not found"));
@@ -198,7 +235,82 @@ public class HomeFoodService {
                 .collect(Collectors.toList());
     }
 
+    public HomeFoodResponseDTO mapSummaryToDTO(HomeFoodSummaryProjection s) {
+        HomeFoodResponseDTO dto = new HomeFoodResponseDTO();
+        dto.setId(s.id());
+        dto.setOwnerId(s.ownerId());
+        dto.setName(s.brandName());
+        dto.setDescription(s.description());
+        dto.setFoodType(s.foodType());
+        dto.setSlug(s.slug());
+        dto.setRating(s.rating());
+        dto.setCuisine(s.cuisines());
+        dto.setReviews(s.reviewsCount());
+        dto.setDeliveryTime(s.avgDeliveryTime() != null ? s.avgDeliveryTime() : 30);
+        dto.setDeliveryFee(s.baseDeliveryFee() != null ? s.baseDeliveryFee() : 0.0);
+        dto.setIsActive(s.isActive());
+        dto.setOperationalStatus(s.operationalStatus());
+        dto.setWorkingHours(s.workingHours());
+        dto.setImageId(s.imageId());
+        dto.setCoverImageId(s.coverImageId());
+        dto.setFullName(s.fullName());
+        dto.setCuisines(s.cuisines());
+        dto.setSpecialtyDishes(s.specialtyDishes());
+        dto.setDeliveryAvailability(s.deliveryAvailability());
+        dto.setAddressLine1(s.addressLine1());
+        dto.setAddressLine2(s.addressLine2());
+        dto.setCity(s.city());
+        dto.setState(s.state());
+        dto.setPostalCode(s.postalCode());
+        dto.setCountry(s.country());
+        dto.setLatitude(s.latitude());
+        dto.setLongitude(s.longitude());
+        return dto;
+    }
+
+    public HomeFoodResponseDTO mapSummaryEntityToDTO(HomeFoodProvider p) {
+        HomeFoodResponseDTO dto = new HomeFoodResponseDTO();
+        dto.setId(p.getId());
+        if (p.getOwner() != null) {
+            dto.setOwnerId(p.getOwner().getId());
+        }
+        dto.setName(p.getBrandName());
+        dto.setDescription(p.getDescription());
+        dto.setFoodType(p.getFoodType());
+        dto.setSlug(p.getSlug());
+        dto.setRating(p.getRating());
+        dto.setReviews(p.getReviewsCount());
+        dto.setIsActive(p.getIsActive());
+        dto.setOperationalStatus(p.getOperationalStatus());
+        dto.setWorkingHours(p.getWorkingHours());
+        dto.setImageId(p.getImageId());
+        dto.setCoverImageId(p.getCoverImageId());
+        dto.setCuisine(p.getCuisines());
+        dto.setDeliveryTime(p.getAvgDeliveryTime() != null ? p.getAvgDeliveryTime() : 30);
+        dto.setDeliveryFee(p.getBaseDeliveryFee() != null ? p.getBaseDeliveryFee() : 0.0);
+        dto.setFullName(p.getFullName());
+        dto.setCuisines(p.getCuisines());
+        dto.setSpecialtyDishes(p.getSpecialtyDishes());
+        dto.setDeliveryAvailability(p.getDeliveryAvailability());
+        if (p.getAddress() != null) {
+            HomeFoodAddress a = p.getAddress();
+            dto.setAddressLine1(a.getAddressLine1());
+            dto.setAddressLine2(a.getAddressLine2());
+            dto.setCity(a.getCity());
+            dto.setState(a.getState());
+            dto.setPostalCode(a.getPostalCode());
+            dto.setCountry(a.getCountry());
+            dto.setLatitude(a.getLatitude());
+            dto.setLongitude(a.getLongitude());
+        }
+        return dto;
+    }
+
     public HomeFoodResponseDTO mapToDTO(HomeFoodProvider p) {
+        return mapToDTO(p, p.getCategories() != null ? List.copyOf(p.getCategories()) : null);
+    }
+
+    public HomeFoodResponseDTO mapToDTO(HomeFoodProvider p, List<MenuCategory> categories) {
         HomeFoodResponseDTO dto = new HomeFoodResponseDTO();
         dto.setId(p.getId());
         if (p.getOwner() != null) {
@@ -254,8 +366,8 @@ public class HomeFoodService {
         dto.setSpecialtyDishes(p.getSpecialtyDishes());
         dto.setDeliveryAvailability(p.getDeliveryAvailability());
 
-        if (p.getCategories() != null) {
-            dto.setMenuCategories(p.getCategories().stream()
+        if (categories != null) {
+            dto.setMenuCategories(categories.stream()
                     .map(this::mapCategoryToDTO)
                     .collect(Collectors.toList()));
         }
@@ -275,7 +387,7 @@ public class HomeFoodService {
     }
 
     private MenuItemDTO mapMenuItem(MenuItem item) {
-        return MenuItemDTO.builder()
+        MenuItemDTO.MenuItemDTOBuilder builder = MenuItemDTO.builder()
                 .id(item.getId())
                 .name(item.getName())
                 .description(item.getDescription())
@@ -287,7 +399,23 @@ public class HomeFoodService {
                 .providerId(item.getHomeFood() != null ? item.getHomeFood().getId() : null)
                 .providerName(item.getHomeFood() != null ? item.getHomeFood().getBrandName() : null)
                 .providerType("home-food")
-                .providerSlug(item.getHomeFood() != null ? item.getHomeFood().getSlug() : null)
-                .build();
+                .providerSlug(item.getHomeFood() != null ? item.getHomeFood().getSlug() : null);
+
+        if (item.getOffer() != null) {
+            Offer offer = item.getOffer();
+            builder.isOnOffer(offer.getIsActive());
+            builder.offerType(offer.getType());
+            builder.offerValue(offer.getValue());
+            builder.offerDescription(offer.getDescription());
+            builder.offerStartDate(offer.getStartDate() != null ? offer.getStartDate().toString() : null);
+            builder.offerEndDate(offer.getEndDate() != null ? offer.getEndDate().toString() : null);
+            builder.offerStartTime(offer.getStartTime() != null ? offer.getStartTime().toString() : null);
+            builder.offerEndTime(offer.getEndTime() != null ? offer.getEndTime().toString() : null);
+            builder.offerMetaData(offer.getMetaData());
+        } else {
+            builder.isOnOffer(false);
+        }
+
+        return builder.build();
     }
 }

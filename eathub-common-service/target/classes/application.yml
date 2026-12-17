@@ -3,10 +3,18 @@ spring:
     name: eathub-common-service
 
   datasource:
-    url: jdbc:postgresql://192.168.29.237:5434/postgres?options=-c%20timezone=Asia/Kolkata
+    url: jdbc:postgresql://localhost:5432/postgres?options=-c%20timezone=Asia/Kolkata
     username: eathub
     password: password
     driver-class-name: org.postgresql.Driver
+    hikari:
+      connection-timeout: 10000     # 10s max wait before timing out (instead of 30s)
+      validation-timeout: 2500      # 2.5s fast detection if connection dropped
+      max-lifetime: 600000          # 10 minutes maximum connection age
+      idle-timeout: 300000          # 5 minutes idle timeout
+      keepalive-time: 45000         # 45s heartbeat to prevent Wi-Fi/router drops
+      maximum-pool-size: 10
+      minimum-idle: 2
 
   servlet:
     multipart:
@@ -14,12 +22,14 @@ spring:
       max-request-size: 50MB
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
     show-sql: false
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        default_batch_fetch_size: 50
         jdbc:
           batch_size: 25
           fetch_size: 50
@@ -29,7 +39,7 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.sql
     enabled: true
-    clear-checksums: true
+    clear-checksums: false
     # This ensures Liquibase doesn't crash if you manually edited the DB
     parameters:
       placeholder: value
@@ -52,7 +62,7 @@ spring:
           writetimeout: 5000
 
 server:
-  port: 8081
+  port: 8085
   error:
     include-message: always
     include-binding-errors: always
@@ -61,12 +71,15 @@ server:
 
 logging:
   level:
-    org.springframework.security: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.springframework.web: DEBUG
+    org.springframework.security: INFO
+    org.hibernate.SQL: INFO
+    org.springframework.web: INFO
     liquibase: INFO
-    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.hibernate.type.descriptor.sql.BasicBinder: WARN
 
 razorpay:
   key-id: rzp_test_SYC9m4DXT1gjeY
   key-secret: doKfQtwdKfdoeSYV2oIukWU3
+
+support:
+  admin-email: ${SUPPORT_ADMIN_EMAIL:bharath@techxplorers.in}

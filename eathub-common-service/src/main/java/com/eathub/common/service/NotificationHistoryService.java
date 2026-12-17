@@ -28,6 +28,7 @@ public class NotificationHistoryService {
         return notificationRepository.save(notification);
     }
 
+    @Transactional(readOnly = true)
     public List<Notification> getNotificationsForUser(String userId) {
         return notificationRepository.findTop50ByUserIdOrderByCreatedAtDesc(userId);
     }
@@ -47,6 +48,7 @@ public class NotificationHistoryService {
         notificationRepository.saveAll(unread);
     }
 
+    @Transactional(readOnly = true)
     public long getUnreadCount(String userId) {
         return notificationRepository.countByUserIdAndIsReadFalse(userId);
     }

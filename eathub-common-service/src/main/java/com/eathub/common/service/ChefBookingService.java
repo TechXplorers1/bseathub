@@ -6,11 +6,13 @@ import com.eathub.common.entity.ChefBooking;
 import com.eathub.common.entity.ChefService;
 import com.eathub.common.entity.Notification;
 import com.eathub.common.entity.User;
+import com.eathub.common.event.NotificationPushEvent;
 import com.eathub.common.repository.ChefBookingRepository;
 import com.eathub.common.repository.ChefRepository;
 import com.eathub.common.repository.ChefServiceRepository;
 import com.eathub.common.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +28,7 @@ public class ChefBookingService {
     private final ChefRepository chefRepository;
     private final UserRepository userRepository;
     private final ChefServiceRepository chefServiceRepository;
-    private final FirebaseService firebaseService;
+    private final ApplicationEventPublisher eventPublisher;
     private final NotificationHistoryService notificationHistoryService;
 
     @Transactional
@@ -85,7 +87,7 @@ public class ChefBookingService {
                     data.put("type", "BOOKING");
                     data.put("referenceId", savedBooking.getId());
                 }
-                firebaseService.sendNotification(chefOwner.getFcmToken(), title, body, data);
+                eventPublisher.publishEvent(new NotificationPushEvent(chefOwner.getFcmToken(), title, body, data));
             }
         } catch (Exception e) {
             System.err.println("Failed to notify chef of new booking: " + e.getMessage());
@@ -94,6 +96,7 @@ public class ChefBookingService {
         return toDTO(savedBooking);
     }
 
+    @Transactional(readOnly = true)
     public List<ChefBookingDTO> getChefBookings(String chefId) {
         return chefBookingRepository.findTop50ByChef_IdOrderByEventDateDesc(chefId)
                 .stream()
@@ -101,14 +104,24 @@ public class ChefBookingService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<ChefBookingDTO> getChefBookingsByOwner(String ownerId) {
         Chef chef = chefRepository.findByOwnerId(ownerId)
                 .orElseThrow(() -> new RuntimeException("Chef not found for this owner"));
         return getChefBookings(chef.getId());
     }
 
+    @Transactional(readOnly = true)
     public List<ChefBookingDTO> getCustomerBookings(String customerId) {
         return chefBookingRepository.findTop50ByCustomer_IdOrderByCreatedAtDesc(customerId)
+                .stream()
+                .map(this::toDTO)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChefBookingDTO> getAllBookings() {
+        return chefBookingRepository.findTop200ByOrderByCreatedAtDesc()
                 .stream()
                 .map(this::toDTO)
                 .collect(Collectors.toList());
@@ -154,7 +167,7 @@ public class ChefBookingService {
                     data.put("type", "BOOKING");
                     data.put("referenceId", savedBooking.getId());
                 }
-                firebaseService.sendNotification(customer.getFcmToken(), title, body, data);
+                eventPublisher.publishEvent(new NotificationPushEvent(customer.getFcmToken(), title, body, data));
             }
         } catch (Exception e) {
             System.err.println("Failed to notify customer of booking update: " + e.getMessage());
@@ -172,6 +185,7 @@ public class ChefBookingService {
         return toDTO(chefBookingRepository.save(booking));
     }
 
+    @Transactional(readOnly = true)
     public Double getChefEarnings(String chefId) {
         return chefBookingRepository.findTop50ByChef_Id(chefId)
                 .stream()
@@ -180,6 +194,7 @@ public class ChefBookingService {
                 .sum();
     }
 
+    @Transactional(readOnly = true)
     public Double getChefEarningsByOwner(String ownerId) {
         Chef chef = chefRepository.findByOwnerId(ownerId)
                 .orElseThrow(() -> new RuntimeException("Chef not found for this owner"));

@@ -13,6 +13,7 @@ import com.eathub.common.repository.MenuItemRepository;
 import com.eathub.common.repository.RestaurantRepository;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,10 +28,12 @@ public class MenuService {
     private final MenuCategoryRepository menuCategoryRepository;
     private final RestaurantRepository restaurantRepository;
     private final HomeFoodProviderRepository homeFoodProviderRepository;
+    private final ImageStorageService imageStorageService;
 
     // ================= IMPORT MENU =================
 
     @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods"}, allEntries = true)
     public void importMenu(List<MenuCategory> categories) {
         for (MenuCategory category : categories) {
 
@@ -58,6 +61,8 @@ public class MenuService {
 
     // ================= ADD RESTAURANT ITEM =================
 
+    @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods"}, allEntries = true)
     public MenuItemDTO addMenuItem(MenuItemRequestDTO request) {
 
         MenuCategory category = menuCategoryRepository.findById(request.getCategoryId())
@@ -78,6 +83,7 @@ public class MenuService {
 
     // ================= FETCH =================
 
+    @Transactional(readOnly = true)
     public List<MenuItemDTO> getItemsByCategory(String restaurantId, String title) {
         return menuItemRepository
                 .findByRestaurantIdAndCategory_TitleIgnoreCase(restaurantId, title)
@@ -86,6 +92,7 @@ public class MenuService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<MenuItemDTO> getItemsByRestaurant(String restaurantId) {
         return menuItemRepository
                 .findByRestaurantId(restaurantId)
@@ -94,6 +101,7 @@ public class MenuService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<MenuItemDTO> getItemsByHomeFood(String homeFoodId) {
         return menuItemRepository
                 .findByHomeFood_Id(homeFoodId)
@@ -102,15 +110,14 @@ public class MenuService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<MenuItemDTO> getItemsOnOffer(String offerType) {
-        return menuItemRepository.findAll().stream()
-                .filter(i -> i.getOffer() != null && i.getOffer().getIsActive())
-                .filter(i -> i.getStatus() == null || !"Out of Stock".equalsIgnoreCase(i.getStatus().trim()))
-                .filter(i -> offerType == null || offerType.isEmpty() || offerType.equals(i.getOffer().getType()))
+        return menuItemRepository.findActiveItemsOnOffer(offerType).stream()
                 .map(this::mapToDTO)
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public List<com.eathub.common.dto.MenuCategoryDTO> getGroupedMenu(String providerId, String type) {
         List<MenuItem> items;
         if ("restaurant".equalsIgnoreCase(type)) {
@@ -133,7 +140,8 @@ public class MenuService {
     }
 
     // ================= UPDATE =================
-
+    @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods"}, allEntries = true)
     public MenuItemDTO update(String id, MenuItemRequestDTO dto) {
 
         MenuItem item = menuItemRepository.findById(id)
@@ -144,10 +152,29 @@ public class MenuService {
         item.setPrice(dto.getPrice());
         item.setIsSpecial(dto.getIsSpecial());
         item.setStatus(dto.getStatus());
-        item.setImageId(dto.getImageUrl());
+        if (dto.getImageUrl() != null) {
+            item.setImageId(imageStorageService.storeImageIfBase64(dto.getImageUrl()));
+        }
 
-        if (dto.getCategoryName() != null && !dto.getCategoryName().isEmpty()) {
-            // Attempt to find or create category logic similar to HomeFoodService
+        if (dto.getCategoryName() != null && !dto.getCategoryName().isBlank()) {
+            String categoryTitle = dto.getCategoryName().trim();
+            if (item.getRestaurant() != null) {
+                MenuCategory category = menuCategoryRepository
+                        .findByRestaurant_IdAndTitleIgnoreCase(item.getRestaurant().getId(), categoryTitle)
+                        .orElseGet(() -> menuCategoryRepository.save(MenuCategory.builder()
+                                .title(categoryTitle)
+                                .restaurant(item.getRestaurant())
+                                .build()));
+                item.setCategory(category);
+            } else if (item.getHomeFood() != null) {
+                MenuCategory category = menuCategoryRepository
+                        .findByHomeFoodProvider_IdAndTitleIgnoreCase(item.getHomeFood().getId(), categoryTitle)
+                        .orElseGet(() -> menuCategoryRepository.save(MenuCategory.builder()
+                                .title(categoryTitle)
+                                .homeFoodProvider(item.getHomeFood())
+                                .build()));
+                item.setCategory(category);
+            }
         }
 
         // Handle Offer Update
@@ -161,6 +188,7 @@ public class MenuService {
                 item.setOffer(offer);
             }
             
+            offer.setMenuItem(item);
             offer.setIsActive(dto.getIsOnOffer());
             offer.setType(dto.getOfferType());
             offer.setValue(dto.getOfferValue());
@@ -184,6 +212,8 @@ public class MenuService {
         return mapToDTO(menuItemRepository.save(item));
     }
 
+    @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods"}, allEntries = true)
     public void updateFeatured(String id, Boolean isSpecial) {
         MenuItem item = menuItemRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Menu item not found"));
@@ -191,6 +221,8 @@ public class MenuService {
         menuItemRepository.save(item);
     }
 
+    @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods"}, allEntries = true)
     public void updateStatus(String id, String status) {
         MenuItem item = menuItemRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Menu item not found"));
@@ -198,6 +230,8 @@ public class MenuService {
         menuItemRepository.save(item);
     }
 
+    @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods"}, allEntries = true)
     public void delete(String id) {
         menuItemRepository.deleteById(id);
     }

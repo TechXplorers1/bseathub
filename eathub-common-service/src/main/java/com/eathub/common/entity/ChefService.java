@@ -15,7 +15,7 @@ public class ChefService {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "chef_id", nullable = false)
     private Chef chef;
 

@@ -84,7 +84,7 @@ public class Order {
     @Column(name = "cancelled_by")
     private String cancelledBy; // "Customer", "Restaurant", "HomeFood"
 
-    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, fetch = FetchType.EAGER, orphanRemoval = true)
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
     private List<OrderItem> items;
 
     @PrePersist

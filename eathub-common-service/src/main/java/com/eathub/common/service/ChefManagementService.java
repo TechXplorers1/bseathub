@@ -7,6 +7,8 @@ import com.eathub.common.entity.ChefLegalProfile;
 import com.eathub.common.entity.User;
 import com.eathub.common.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,22 +30,24 @@ public class ChefManagementService {
     private final ImageStorageService imageStorageService;
 
     // ================= CHEF PROFILE =================
+    @Cacheable(value = "chefs", unless = "#result == null || #result.isEmpty()")
     public List<ChefResponseDTO> getAllChefs() {
-        return chefRepository.findAllWithDetails().stream()
-                .map(this::mapToSummaryResponse)
+        return chefRepository.findAllForSummary().stream()
+                .map(this::mapSummaryProjectionToDTO)
                 .collect(Collectors.toList());
     }
 
+    @Cacheable(value = "chefs", key = "#slug")
     public ChefResponseDTO getChefBySlug(String slug) {
         return chefRepository.findBySlug(slug)
                 .map(this::mapToResponse)
-                .or(() -> chefRepository.findById(slug).map(this::mapToResponse))
+                .or(() -> chefRepository.findByIdWithDetails(slug).map(this::mapToResponse))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "Chef not found with slug or ID: " + slug));
     }
 
     public ChefResponseDTO getChefById(String id) {
-        return chefRepository.findById(id)
+        return chefRepository.findByIdWithDetails(id)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chef not found with id: " + id));
     }
@@ -54,6 +58,8 @@ public class ChefManagementService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chef not found for owner: " + ownerId));
     }
 
+    @Transactional
+    @CacheEvict(value = "chefs", allEntries = true)
     public ChefResponseDTO registerChef(ChefRequestDTO dto) {
         User owner = userRepository.findById(dto.getOwnerId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
@@ -74,8 +80,9 @@ public class ChefManagementService {
     }
 
     @Transactional
+    @CacheEvict(value = "chefs", allEntries = true)
     public ChefResponseDTO updateProfile(String id, ChefProfileUpdateDTO dto) {
-        Chef chef = chefRepository.findById(id)
+        Chef chef = chefRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chef not found"));
 
         if (dto.getName() != null) {
@@ -158,8 +165,9 @@ public class ChefManagementService {
     }
 
     @Transactional
+    @CacheEvict(value = "chefs", allEntries = true)
     public ChefResponseDTO updateAddress(String id, ChefProfileUpdateDTO dto) {
-        Chef chef = chefRepository.findById(id)
+        Chef chef = chefRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chef not found"));
 
         ChefAddress address = chefAddressRepository.findByChef_Id(id)
@@ -210,8 +218,9 @@ public class ChefManagementService {
     }
 
     @Transactional
+    @CacheEvict(value = "chefs", allEntries = true)
     public ChefResponseDTO updateLegal(String id, ChefProfileUpdateDTO dto) {
-        Chef chef = chefRepository.findById(id)
+        Chef chef = chefRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chef not found"));
 
         ChefLegalProfile legal = chefLegalProfileRepository.findByChef_Id(id)
@@ -239,10 +248,10 @@ public class ChefManagementService {
             legal.setBankName(dto.getBankName());
         }
         if (dto.getFoodSafetyCertUrl() != null) {
-            legal.setFoodSafetyCertUrl(dto.getFoodSafetyCertUrl());
+            legal.setFoodSafetyCertUrl(imageStorageService.storeImageIfBase64(dto.getFoodSafetyCertUrl()));
         }
         if (dto.getCulinaryDiplomaUrl() != null) {
-            legal.setCulinaryDiplomaUrl(dto.getCulinaryDiplomaUrl());
+            legal.setCulinaryDiplomaUrl(imageStorageService.storeImageIfBase64(dto.getCulinaryDiplomaUrl()));
         }
 
         // Expansion
@@ -253,7 +262,7 @@ public class ChefManagementService {
             legal.setIdProofNumber(dto.getIdProofNumber());
         }
         if (dto.getIdProofUrl() != null) {
-            legal.setIdProofUrl(dto.getIdProofUrl());
+            legal.setIdProofUrl(imageStorageService.storeImageIfBase64(dto.getIdProofUrl()));
         }
 
         chefLegalProfileRepository.save(legal);
@@ -354,6 +363,41 @@ public class ChefManagementService {
                 .imageId(service.getImageId())
                 .status(service.getStatus())
                 .build();
+    }
+
+    public ChefResponseDTO mapSummaryProjectionToDTO(ChefSummaryProjection c) {
+        ChefResponseDTO dto = new ChefResponseDTO();
+        dto.setId(c.id());
+        dto.setOwnerId(c.ownerId());
+        dto.setName(c.name());
+        dto.setBio(c.bio());
+        dto.setExperience(c.experience());
+        dto.setAvatarUrl(c.avatarUrl());
+        dto.setCoverImageId(c.coverImageId());
+        dto.setRating(c.rating());
+        dto.setReviews(c.reviewsCount());
+        dto.setSlug(c.slug());
+        dto.setSpecialty(c.specialty() != null ? c.specialty() : "General");
+        dto.setIsActive(c.isActive());
+        dto.setWorkingHours(c.workingHours());
+        dto.setAddressLine1(c.addressLine1());
+        dto.setAddressLine2(c.addressLine2());
+        dto.setHouseNumber(c.addressLine1());
+        dto.setStreetName(c.addressLine2());
+        dto.setCity(c.city());
+        dto.setState(c.state());
+        dto.setPostalCode(c.postalCode());
+        dto.setCountry(c.country());
+        dto.setLatitude(c.latitude());
+        dto.setLongitude(c.longitude());
+        dto.setFullName(c.fullName());
+        dto.setCuisines(c.cuisines());
+        dto.setDeliveryAvailability(c.deliveryAvailability());
+        dto.setBasePrice(c.basePrice());
+        dto.setWorkType(c.workType());
+        dto.setSocialLinks(c.socialLinks());
+        dto.setPreference("Veg & Non-Veg");
+        return dto;
     }
 
     public ChefResponseDTO mapToSummaryResponse(Chef chef) {

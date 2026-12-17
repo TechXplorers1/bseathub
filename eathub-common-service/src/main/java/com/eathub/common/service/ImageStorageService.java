@@ -12,7 +12,7 @@ import java.util.UUID;
 public class ImageStorageService {
 
     private static final String UPLOAD_DIR = "uploads/images/";
-    private static final String SERVER_URL = "http://localhost:8081";
+    private static final String SERVER_URL = "http://localhost:8085";
 
     public ImageStorageService() {
         File dir = new File(UPLOAD_DIR);
@@ -26,17 +26,19 @@ public class ImageStorageService {
             return imageString;
         }
 
-        if (imageString.startsWith("data:image/")) {
+        if (imageString.startsWith("data:image/") || imageString.startsWith("data:application/pdf")) {
             try {
-                String[] parts = imageString.split(",");
+                String[] parts = imageString.split(",", 2);
                 if (parts.length != 2)
                     return imageString;
 
-                String header = parts[0];
+                String header = parts[0].toLowerCase();
                 String base64Data = parts[1];
 
                 String extension = ".jpg";
-                if (header.contains("png"))
+                if (header.contains("application/pdf"))
+                    extension = ".pdf";
+                else if (header.contains("png"))
                     extension = ".png";
                 else if (header.contains("gif"))
                     extension = ".gif";

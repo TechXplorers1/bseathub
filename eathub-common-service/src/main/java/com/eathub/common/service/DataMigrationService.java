@@ -2,17 +2,24 @@ package com.eathub.common.service;
 
 import com.eathub.common.entity.Chef;
 import com.eathub.common.entity.ChefAddress;
+import com.eathub.common.entity.ChefLegalProfile;
 import com.eathub.common.entity.HomeFoodProvider;
 import com.eathub.common.entity.HomeFoodAddress;
+import com.eathub.common.entity.HomeFoodLegalProfile;
 import com.eathub.common.entity.Restaurant;
 import com.eathub.common.entity.RestaurantAddress;
+import com.eathub.common.entity.RestaurantLegalProfile;
+import com.eathub.common.repository.ChefLegalProfileRepository;
 import com.eathub.common.repository.ChefRepository;
+import com.eathub.common.repository.HomeFoodLegalProfileRepository;
 import com.eathub.common.repository.HomeFoodProviderRepository;
+import com.eathub.common.repository.RestaurantLegalProfileRepository;
 import com.eathub.common.repository.RestaurantRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import jakarta.annotation.PostConstruct;
 
 import java.util.List;
 
@@ -28,9 +35,12 @@ public class DataMigrationService {
     private final com.eathub.common.repository.RestaurantAddressRepository restaurantAddressRepository;
     private final com.eathub.common.repository.HomeFoodAddressRepository homeFoodAddressRepository;
     private final com.eathub.common.repository.ChefAddressRepository chefAddressRepository;
+    private final RestaurantLegalProfileRepository restaurantLegalProfileRepository;
+    private final HomeFoodLegalProfileRepository homeFoodLegalProfileRepository;
+    private final ChefLegalProfileRepository chefLegalProfileRepository;
     private final ImageStorageService imageStorageService;
 
-    @PostConstruct
+    @EventListener(ApplicationReadyEvent.class)
     @Transactional
     public void runMigrations() {
         try {
@@ -47,10 +57,8 @@ public class DataMigrationService {
 
     @Transactional
     public void migrateBase64Images() {
-        System.out.println("Starting image data migration...");
-
-        // Migrate Restaurants
-        List<Restaurant> restaurants = restaurantRepository.findAll();
+        // Migrate Restaurants (targeted query avoids full-table scans on clean startups)
+        List<Restaurant> restaurants = restaurantRepository.findWithUnmigratedImages();
         boolean resUpdated = false;
         for (Restaurant r : restaurants) {
             boolean updated = false;
@@ -79,7 +87,7 @@ public class DataMigrationService {
             System.out.println("Migrated restaurant images.");
 
         // Migrate Menu Items
-        List<com.eathub.common.entity.MenuItem> menuItems = menuItemRepository.findAll();
+        List<com.eathub.common.entity.MenuItem> menuItems = menuItemRepository.findWithUnmigratedImages();
         boolean miUpdated = false;
         for (com.eathub.common.entity.MenuItem mi : menuItems) {
             if (mi.getImageId() != null && mi.getImageId().startsWith("data:image/")) {
@@ -97,7 +105,7 @@ public class DataMigrationService {
             System.out.println("Migrated menu item images.");
 
         // Migrate Chef Services
-        List<com.eathub.common.entity.ChefService> chefServices = chefServiceRepository.findAll();
+        List<com.eathub.common.entity.ChefService> chefServices = chefServiceRepository.findWithUnmigratedImages();
         boolean csUpdated = false;
         for (com.eathub.common.entity.ChefService cs : chefServices) {
             if (cs.getImageId() != null && cs.getImageId().startsWith("data:image/")) {
@@ -115,7 +123,7 @@ public class DataMigrationService {
             System.out.println("Migrated chef service images.");
 
         // Migrate Home Foods
-        List<HomeFoodProvider> homeFoods = homeFoodProviderRepository.findAll();
+        List<HomeFoodProvider> homeFoods = homeFoodProviderRepository.findWithUnmigratedImages();
         boolean hfUpdated = false;
         for (HomeFoodProvider h : homeFoods) {
             boolean updated = false;
@@ -144,7 +152,7 @@ public class DataMigrationService {
             System.out.println("Migrated home food images.");
 
         // Migrate Chefs
-        List<Chef> chefs = chefRepository.findAll();
+        List<Chef> chefs = chefRepository.findWithUnmigratedImages();
         boolean chefUpdated = false;
         for (Chef c : chefs) {
             boolean updated = false;
@@ -172,16 +180,56 @@ public class DataMigrationService {
         if (chefUpdated)
             System.out.println("Migrated chef images.");
 
-        System.out.println("Image data migration completed.");
+        // Migrate Base64 documents stored in Legal Profiles
+        for (RestaurantLegalProfile lp : restaurantLegalProfileRepository.findWithBase64Documents()) {
+            if (lp.getFssaiDocumentUrl() != null && lp.getFssaiDocumentUrl().startsWith("data:")) {
+                lp.setFssaiDocumentUrl(imageStorageService.storeImageIfBase64(lp.getFssaiDocumentUrl()));
+                restaurantLegalProfileRepository.save(lp);
+            }
+        }
+        for (HomeFoodLegalProfile lp : homeFoodLegalProfileRepository.findWithBase64Documents()) {
+            boolean updated = false;
+            if (lp.getIdProofUrl() != null && lp.getIdProofUrl().startsWith("data:")) {
+                lp.setIdProofUrl(imageStorageService.storeImageIfBase64(lp.getIdProofUrl()));
+                updated = true;
+            }
+            if (lp.getHygieneCertificateUrl() != null && lp.getHygieneCertificateUrl().startsWith("data:")) {
+                lp.setHygieneCertificateUrl(imageStorageService.storeImageIfBase64(lp.getHygieneCertificateUrl()));
+                updated = true;
+            }
+            if (lp.getMenuUrl() != null && lp.getMenuUrl().startsWith("data:")) {
+                lp.setMenuUrl(imageStorageService.storeImageIfBase64(lp.getMenuUrl()));
+                updated = true;
+            }
+            if (updated) {
+                homeFoodLegalProfileRepository.save(lp);
+            }
+        }
+        for (ChefLegalProfile lp : chefLegalProfileRepository.findWithBase64Documents()) {
+            boolean updated = false;
+            if (lp.getIdProofUrl() != null && lp.getIdProofUrl().startsWith("data:")) {
+                lp.setIdProofUrl(imageStorageService.storeImageIfBase64(lp.getIdProofUrl()));
+                updated = true;
+            }
+            if (lp.getFoodSafetyCertUrl() != null && lp.getFoodSafetyCertUrl().startsWith("data:")) {
+                lp.setFoodSafetyCertUrl(imageStorageService.storeImageIfBase64(lp.getFoodSafetyCertUrl()));
+                updated = true;
+            }
+            if (lp.getCulinaryDiplomaUrl() != null && lp.getCulinaryDiplomaUrl().startsWith("data:")) {
+                lp.setCulinaryDiplomaUrl(imageStorageService.storeImageIfBase64(lp.getCulinaryDiplomaUrl()));
+                updated = true;
+            }
+            if (updated) {
+                chefLegalProfileRepository.save(lp);
+            }
+        }
     }
 
     @Transactional
     public void migrateMissingCoordinates() {
-        System.out.println("Starting coordinate data migration...");
-
-        // Migrate Restaurants
+        // Migrate Restaurants (only rows missing coordinates)
         try {
-            List<Restaurant> restaurants = restaurantRepository.findAll();
+            List<Restaurant> restaurants = restaurantRepository.findWithMissingCoordinates();
             for (Restaurant r : restaurants) {
                 try {
                     RestaurantAddress addr = r.getAddress();
@@ -216,7 +264,7 @@ public class DataMigrationService {
 
         // Migrate Home Foods
         try {
-            List<HomeFoodProvider> homeFoods = homeFoodProviderRepository.findAll();
+            List<HomeFoodProvider> homeFoods = homeFoodProviderRepository.findWithMissingCoordinates();
             for (HomeFoodProvider h : homeFoods) {
                 try {
                     HomeFoodAddress addr = h.getAddress();
@@ -251,7 +299,7 @@ public class DataMigrationService {
 
         // Migrate Chefs
         try {
-            List<Chef> chefs = chefRepository.findAll();
+            List<Chef> chefs = chefRepository.findWithMissingCoordinates();
             for (Chef c : chefs) {
                 try {
                     ChefAddress addr = c.getAddress();

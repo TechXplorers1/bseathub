@@ -4,6 +4,7 @@ import com.eathub.common.dto.AuthDTOs.*;
 import com.eathub.common.entity.*;
 import com.eathub.common.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,7 @@ public class AuthService {
     private final OtpService otpService;
 
     @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods", "chefs"}, allEntries = true)
     public AuthResponse registerPartner(PartnerRegistrationRequest request) {
         Map<String, Object> data = request.getData();
         String type = request.getType();

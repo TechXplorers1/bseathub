@@ -4,6 +4,7 @@ import com.eathub.common.dto.MenuItemRequestDTO;
 import com.eathub.common.dto.RestaurantCreateRequestDTO;
 import com.eathub.common.dto.RestaurantProfileUpdateDTO;
 import com.eathub.common.dto.RestaurantResponseDTO;
+import com.eathub.common.dto.RestaurantSummaryProjection;
 import com.eathub.common.dto.MenuCategoryDTO;
 import com.eathub.common.entity.*;
 import com.eathub.common.repository.*;
@@ -17,8 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -31,45 +32,52 @@ public class RestaurantService {
     private final UserRepository userRepository;
     private final MenuCategoryRepository menuCategoryRepository;
     private final MenuItemRepository menuItemRepository;
+    private final OrderRepository orderRepository;
     private final ImageStorageService imageStorageService;
 
-    // ── Fetch all ──────────────────────────────────────────────────────────
-    @Cacheable(value = "restaurants")
+    // ── Fetch all (lightweight summary: NO menus, NO legal/base64 fields) ─
+    @Transactional(readOnly = true)
+    @Cacheable(value = "restaurants", unless = "#result == null || #result.isEmpty()")
     public List<RestaurantResponseDTO> getAllRestaurants() {
-        return restaurantRepository.findAllWithDetails()
+        return restaurantRepository.findAllForSummary()
                 .stream()
-                .map(this::mapToResponseDTO)
+                .map(this::mapSummaryToDTO)
                 .collect(Collectors.toList());
     }
 
-    // ── Fetch by slug ─────────────────────────────────────────────────────
+    // ── Fetch by slug (2-query eager detail without N+1) ──────────────────
+    @Transactional(readOnly = true)
     @Cacheable(value = "restaurants", key = "#slug")
     public RestaurantResponseDTO getRestaurantBySlug(String slug) {
-        return restaurantRepository.findBySlug(slug)
-                .map(this::mapToResponseDTO)
-                .or(() -> restaurantRepository.findById(slug).map(this::mapToResponseDTO))
+        Restaurant r = restaurantRepository.findBySlug(slug)
+                .or(() -> restaurantRepository.findByIdWithDetails(slug))
                 .orElseThrow(() -> new RuntimeException("Restaurant not found with slug or ID: " + slug));
+        List<MenuCategory> categories = menuCategoryRepository.findByRestaurantIdWithItems(r.getId());
+        return mapToResponseDTO(r, categories);
     }
 
     // ── Fetch by ID ───────────────────────────────────────────────────────
+    @Transactional(readOnly = true)
     public RestaurantResponseDTO getRestaurantById(String id) {
-        return restaurantRepository.findById(id)
-                .map(this::mapToResponseDTO)
+        Restaurant r = restaurantRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new RuntimeException("Restaurant not found"));
+        List<MenuCategory> categories = menuCategoryRepository.findByRestaurantIdWithItems(r.getId());
+        return mapToResponseDTO(r, categories);
     }
 
     /** Returns the full profile for settings form pre-fill. */
+    @Transactional(readOnly = true)
     public RestaurantResponseDTO getProfile(String restaurantId) {
-        Restaurant restaurant = restaurantRepository.findById(restaurantId)
+        Restaurant restaurant = restaurantRepository.findByIdWithDetails(restaurantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurant not found"));
-        return mapToResponseDTO(restaurant);
+        return mapToResponseDTO(restaurant, List.of());
     }
 
     /** SECTION 1: Update Core Profile (Name, Description, Cuisine, Images) */
     @Transactional
     @CacheEvict(value = "restaurants", allEntries = true)
     public RestaurantResponseDTO updateProfile(String restaurantId, RestaurantProfileUpdateDTO dto) {
-        Restaurant r = restaurantRepository.findById(restaurantId)
+        Restaurant r = restaurantRepository.findByIdWithDetails(restaurantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurant not found"));
 
         if (dto.getName() != null && !dto.getName().isBlank())
@@ -107,13 +115,14 @@ public class RestaurantService {
             userRepository.save(owner);
         }
 
-        return mapToResponseDTO(restaurantRepository.save(r));
+        return mapToResponseDTO(restaurantRepository.save(r), List.of());
     }
 
     /** SECTION 2: Update Address (Separate Table) */
     @Transactional
+    @CacheEvict(value = "restaurants", allEntries = true)
     public RestaurantResponseDTO updateAddress(String restaurantId, RestaurantProfileUpdateDTO dto) {
-        Restaurant r = restaurantRepository.findById(restaurantId)
+        Restaurant r = restaurantRepository.findByIdWithDetails(restaurantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurant not found"));
 
         RestaurantAddress addr = r.getAddress();
@@ -141,20 +150,21 @@ public class RestaurantService {
             addr.setLongitude(dto.getLongitude());
 
         if (addr.getLatitude() == null || addr.getLongitude() == null) {
-            double[] coords = DataMigrationService.resolveCityCoordinates(addr.getCity(), r.getId() != null ? r.getId().hashCode() : 0);
+            double[] coords = DataMigrationService.resolveCityCoordinates(addr.getCity(),
+                    r.getId() != null ? r.getId().hashCode() : 0);
             addr.setLatitude(coords[0]);
             addr.setLongitude(coords[1]);
         }
 
         addressRepository.save(addr);
-        return mapToResponseDTO(r);
+        return mapToResponseDTO(r, List.of());
     }
 
     /** SECTION 3: Update Legal / Banking (Separate Table) */
     @Transactional
     @CacheEvict(value = "restaurants", allEntries = true)
     public RestaurantResponseDTO updateLegalProfile(String restaurantId, RestaurantProfileUpdateDTO dto) {
-        Restaurant r = restaurantRepository.findById(restaurantId)
+        Restaurant r = restaurantRepository.findByIdWithDetails(restaurantId)
                 .orElseThrow(() -> new RuntimeException("Restaurant not found"));
 
         RestaurantLegalProfile legal = r.getLegalProfile();
@@ -178,17 +188,18 @@ public class RestaurantService {
             legal.setFssaiExpiryDate(LocalDate.parse(dto.getFssaiExpiryDate()));
         }
         if (dto.getFssaiDocumentUrl() != null) {
-            legal.setFssaiDocumentUrl(dto.getFssaiDocumentUrl());
+            legal.setFssaiDocumentUrl(imageStorageService.storeImageIfBase64(dto.getFssaiDocumentUrl()));
         }
 
         try {
             legalProfileRepository.save(legal);
         } catch (Exception e) {
-            System.err.println("CRITICAL: Failed to save legal profile for restaurant " + restaurantId + ". Error: " + e.getMessage());
+            System.err.println("CRITICAL: Failed to save legal profile for restaurant " + restaurantId + ". Error: "
+                    + e.getMessage());
             e.printStackTrace();
             throw e;
         }
-        return mapToResponseDTO(r);
+        return mapToResponseDTO(r, List.of());
     }
 
     // ── Register (partner onboarding) ─────────────────────────────────────
@@ -239,8 +250,75 @@ public class RestaurantService {
         return mapToResponseDTO(restaurantRepository.save(r));
     }
 
+    public RestaurantResponseDTO mapSummaryToDTO(RestaurantSummaryProjection s) {
+        RestaurantResponseDTO dto = new RestaurantResponseDTO();
+        dto.setId(s.id());
+        dto.setOwnerId(s.ownerId());
+        dto.setName(s.name());
+        dto.setDescription(s.description());
+        dto.setCuisineType(s.cuisine());
+        dto.setRestaurantType(s.type());
+        dto.setSlug(s.slug());
+        dto.setRating(s.rating());
+        dto.setReviewsCount(s.reviewsCount());
+        dto.setIsOpen(s.isOpen());
+        dto.setWorkingHours(s.workingHours());
+        dto.setBusinessModel(s.businessModel());
+        dto.setDeliveryTime(s.avgDeliveryTime());
+        dto.setDeliveryFee(s.baseDeliveryFee());
+        dto.setImageId(s.imageId());
+        dto.setCoverImageId(s.coverImageId());
+        dto.setAddressLine1(s.addressLine1());
+        dto.setAddressLine2(s.addressLine2());
+        dto.setCity(s.city());
+        dto.setState(s.state());
+        dto.setPostalCode(s.postalCode());
+        dto.setCountry(s.country());
+        dto.setLatitude(s.latitude());
+        dto.setLongitude(s.longitude());
+        return dto;
+    }
+
+    public RestaurantResponseDTO mapSummaryEntityToDTO(Restaurant r) {
+        RestaurantResponseDTO dto = new RestaurantResponseDTO();
+        dto.setId(r.getId());
+        dto.setName(r.getName());
+        dto.setDescription(r.getDescription());
+        dto.setCuisineType(r.getCuisine());
+        dto.setRestaurantType(r.getType());
+        dto.setSlug(r.getSlug());
+        dto.setRating(r.getRating());
+        dto.setReviewsCount(r.getReviewsCount());
+        dto.setIsOpen(r.getIsOpen());
+        dto.setWorkingHours(r.getWorkingHours());
+        dto.setImageId(r.getImageId());
+        dto.setCoverImageId(r.getCoverImageId());
+        dto.setBusinessModel(r.getBusinessModel());
+        dto.setDeliveryTime(r.getAvgDeliveryTime());
+        dto.setDeliveryFee(r.getBaseDeliveryFee());
+        if (r.getOwner() != null) {
+            dto.setOwnerId(r.getOwner().getId());
+        }
+        if (r.getAddress() != null) {
+            RestaurantAddress addr = r.getAddress();
+            dto.setAddressLine1(addr.getAddressLine1());
+            dto.setAddressLine2(addr.getAddressLine2());
+            dto.setCity(addr.getCity());
+            dto.setState(addr.getState());
+            dto.setPostalCode(addr.getPostalCode());
+            dto.setCountry(addr.getCountry());
+            dto.setLatitude(addr.getLatitude());
+            dto.setLongitude(addr.getLongitude());
+        }
+        return dto;
+    }
+
     // ── Map entity → DTO (flattens for frontend) ──────────────────────────
     public RestaurantResponseDTO mapToResponseDTO(Restaurant r) {
+        return mapToResponseDTO(r, r.getMenuCategories() != null ? List.copyOf(r.getMenuCategories()) : null);
+    }
+
+    public RestaurantResponseDTO mapToResponseDTO(Restaurant r, List<MenuCategory> categories) {
         RestaurantResponseDTO dto = new RestaurantResponseDTO();
         dto.setId(r.getId());
         dto.setName(r.getName());
@@ -294,8 +372,8 @@ public class RestaurantService {
             dto.setFssaiDocumentUrl(legal.getFssaiDocumentUrl());
         }
 
-        if (r.getMenuCategories() != null) {
-            dto.setMenuCategories(r.getMenuCategories().stream()
+        if (categories != null) {
+            dto.setMenuCategories(categories.stream()
                     .map(this::mapCategoryToDTO)
                     .collect(Collectors.toList()));
         }
@@ -315,6 +393,7 @@ public class RestaurantService {
     }
 
     @Transactional
+    @CacheEvict(value = "restaurants", allEntries = true)
     public com.eathub.common.dto.MenuItemDTO addDish(String restaurantId, MenuItemRequestDTO dto) {
         try {
             Restaurant restaurant = restaurantRepository.findById(restaurantId)
@@ -357,7 +436,7 @@ public class RestaurantService {
     }
 
     private com.eathub.common.dto.MenuItemDTO mapToMenuItemDTO(MenuItem item) {
-        return com.eathub.common.dto.MenuItemDTO.builder()
+        com.eathub.common.dto.MenuItemDTO.MenuItemDTOBuilder builder = com.eathub.common.dto.MenuItemDTO.builder()
                 .id(item.getId())
                 .name(item.getName())
                 .description(item.getDescription())
@@ -365,12 +444,47 @@ public class RestaurantService {
                 .status(item.getStatus())
                 .isSpecial(item.getIsSpecial())
                 .imageId(item.getImageId())
-                .category(item.getCategory() != null ? item.getCategory().getTitle() : "General")
-                .build();
+                .category(item.getCategory() != null ? item.getCategory().getTitle() : "General");
+
+        if (item.getOffer() != null) {
+            Offer offer = item.getOffer();
+            builder.isOnOffer(offer.getIsActive());
+            builder.offerType(offer.getType());
+            builder.offerValue(offer.getValue());
+            builder.offerDescription(offer.getDescription());
+            builder.offerStartDate(offer.getStartDate() != null ? offer.getStartDate().toString() : null);
+            builder.offerEndDate(offer.getEndDate() != null ? offer.getEndDate().toString() : null);
+            builder.offerStartTime(offer.getStartTime() != null ? offer.getStartTime().toString() : null);
+            builder.offerEndTime(offer.getEndTime() != null ? offer.getEndTime().toString() : null);
+            builder.offerMetaData(offer.getMetaData());
+        } else {
+            builder.isOnOffer(false);
+        }
+
+        return builder.build();
     }
 
-    public java.util.Map<String, Object> getDashboardOverview(String id) {
-        return java.util.Map.of("status", "active");
+    @Transactional(readOnly = true)
+    public Map<String, Object> getDashboardOverview(String id) {
+        List<Order> orders = orderRepository.findTop50ByRestaurant_IdOrderByOrderPlacedAtDesc(id);
+        double totalRevenue = orders.stream()
+                .filter(o -> !"Cancelled".equalsIgnoreCase(o.getCurrentStatusId()))
+                .mapToDouble(o -> o.getTotalAmount() != null ? o.getTotalAmount() : 0.0)
+                .sum();
+        long pendingOrders = orders.stream()
+                .filter(o -> "Confirmed".equalsIgnoreCase(o.getCurrentStatusId())
+                        || "Pending Approval".equalsIgnoreCase(o.getCurrentStatusId()))
+                .count();
+        long deliveredOrders = orders.stream()
+                .filter(o -> "Delivered".equalsIgnoreCase(o.getCurrentStatusId()))
+                .count();
+        return Map.of(
+                "status", "active",
+                "totalOrders", orders.size(),
+                "totalRevenue", totalRevenue,
+                "pendingOrders", pendingOrders,
+                "deliveredOrders", deliveredOrders
+        );
     }
 
 }

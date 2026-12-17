@@ -36,6 +36,11 @@ public class ChefBookingController {
         return ResponseEntity.ok(chefBookingService.getCustomerBookings(customerId));
     }
 
+    @GetMapping("/all")
+    public ResponseEntity<List<ChefBookingDTO>> getAllBookings() {
+        return ResponseEntity.ok(chefBookingService.getAllBookings());
+    }
+
     @PatchMapping("/{bookingId}/status")
     public ResponseEntity<ChefBookingDTO> updateStatus(
             @PathVariable String bookingId, 

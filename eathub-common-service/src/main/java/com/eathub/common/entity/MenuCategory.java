@@ -21,12 +21,12 @@ public class MenuCategory {
     private String id;
 
     @JsonIgnore // Prevent circular dependency back to restaurant
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "restaurant_id")
     private Restaurant restaurant;
 
     @JsonIgnore // Prevent circular dependency back to home food provider
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "home_food_id")
     private HomeFoodProvider homeFoodProvider;
 

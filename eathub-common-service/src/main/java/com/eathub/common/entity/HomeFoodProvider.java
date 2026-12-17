@@ -81,7 +81,7 @@ public class HomeFoodProvider {
     @OneToOne(mappedBy = "homeFoodProvider", cascade = CascadeType.ALL)
     private HomeFoodLegalProfile legalProfile;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_id")
     private User owner; // Change String to User
 

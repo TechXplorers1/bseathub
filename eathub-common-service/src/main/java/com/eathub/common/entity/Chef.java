@@ -16,7 +16,7 @@ public class Chef {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
-    @OneToOne
+    @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_id") // Use @JoinColumn for associations
     private User owner;
 

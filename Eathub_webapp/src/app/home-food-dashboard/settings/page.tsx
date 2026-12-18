@@ -379,7 +379,7 @@ export default function HomeFoodSettingsPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-10">
       <div className="mirror-reveal">
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Profile &amp; Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Manage your kitchen profile, hours, pickup location, and legal details section by section.
         </p>

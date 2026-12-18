@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   Home,
   LineChart,
@@ -18,9 +19,10 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { useHeader } from '@/context/HeaderProvider';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchChefById, fetchChefBookingsByOwner } from '@/services/api';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { getUnseenSidebarCount, markSidebarIdsSeen } from '@/lib/sidebar-badge';
 
 const navItems = [
   { href: '/chef-dashboard', icon: Home, label: 'Overview' },
@@ -42,9 +44,30 @@ export default function ChefDashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
   const { setHeaderTitle, setHeaderPath } = useHeader();
   const [chefName, setChefName] = useState('Chef Maria');
   const [newBookingsCount, setNewBookingsCount] = useState<number>(0);
+  const pendingBookingIdsRef = useRef<string[]>([]);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  const isOnBookingsScreen = (p: string | null) =>
+    p === '/chef-dashboard/bookings' || Boolean(p?.startsWith('/chef-dashboard/bookings/'));
+
+  const isActive = (href: string) => {
+    if (href === '#') return false;
+    if (href === '/chef-dashboard') return pathname === '/chef-dashboard';
+    return pathname === href || pathname?.startsWith(`${href}/`);
+  };
+
+  useEffect(() => {
+    if (isOnBookingsScreen(pathname)) {
+      const userId = localStorage.getItem('userId') || 'chef';
+      markSidebarIdsSeen(`seenChefBookings_${userId}`, pendingBookingIdsRef.current);
+      setNewBookingsCount(0);
+    }
+  }, [pathname]);
 
   useEffect(() => {
     const chefId = localStorage.getItem('chefId');
@@ -67,7 +90,15 @@ export default function ChefDashboardLayout({
       if (userId) {
         try {
           const bookings = await fetchChefBookingsByOwner(userId);
-          const count = bookings.filter(b => b.status === 'Pending').length;
+          const pendingIds = bookings
+            .filter(b => b.status === 'Pending' && b.id)
+            .map(b => String(b.id));
+          pendingBookingIdsRef.current = pendingIds;
+          const count = getUnseenSidebarCount(
+            `seenChefBookings_${userId}`,
+            pendingIds,
+            isOnBookingsScreen(pathnameRef.current)
+          );
           setNewBookingsCount(count);
         } catch (err) {
           console.warn("Failed to fetch new bookings count:", err);
@@ -99,35 +130,51 @@ export default function ChefDashboardLayout({
             </Link>
           </div>
           <div className="flex-1">
-            <nav className="grid items-start px-2 text-sm font-medium lg:px-4 mt-4">
-              {navItems.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-                >
-                  <item.icon className="h-4 w-4" />
-                  {item.label}
-                  {item.label === 'Bookings' && newBookingsCount > 0 && (
-                    <Badge className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground font-black text-[10px]">
-                      {newBookingsCount}
-                    </Badge>
-                  )}
-                </Link>
-              ))}
+            <nav className="grid items-start gap-1 px-2 text-sm font-medium lg:px-4 mt-4">
+              {navItems.map((item) => {
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-all ${
+                      active
+                        ? 'bg-orange-600 text-white font-semibold shadow-sm'
+                        : 'text-muted-foreground hover:bg-muted/60 hover:text-primary'
+                    }`}
+                  >
+                    <item.icon className={`h-4 w-4 ${active ? 'text-white' : ''}`} />
+                    {item.label}
+                    {item.label === 'Bookings' && newBookingsCount > 0 && (
+                      <Badge className={`ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-black text-[10px] ${
+                        active ? 'bg-white text-orange-600' : 'bg-primary text-primary-foreground'
+                      }`}>
+                        {newBookingsCount}
+                      </Badge>
+                    )}
+                  </Link>
+                );
+              })}
             </nav>
             <Separator className="my-4" />
-            <nav className="grid items-start px-2 text-sm font-medium lg:px-4">
-              {accountItems.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-                >
-                  <item.icon className="h-4 w-4" />
-                  {item.label}
-                </Link>
-              ))}
+            <nav className="grid items-start gap-1 px-2 text-sm font-medium lg:px-4">
+              {accountItems.map((item) => {
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-all ${
+                      active
+                        ? 'bg-orange-600 text-white font-semibold shadow-sm'
+                        : 'text-muted-foreground hover:bg-muted/60 hover:text-primary'
+                    }`}
+                  >
+                    <item.icon className={`h-4 w-4 ${active ? 'text-white' : ''}`} />
+                    {item.label}
+                  </Link>
+                );
+              })}
             </nav>
           </div>
         </div>
@@ -155,34 +202,50 @@ export default function ChefDashboardLayout({
               </div>
               <div className="flex-1 overflow-auto py-2">
                 <nav className="grid gap-1 px-4 text-sm font-medium">
-                  {navItems.map((item) => (
-                    <Link
-                      key={item.label}
-                      href={item.href}
-                      className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-                    >
-                      <item.icon className="h-4 w-4" />
-                      {item.label}
-                      {item.label === 'Bookings' && newBookingsCount > 0 && (
-                        <Badge className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground font-black text-[10px]">
-                          {newBookingsCount}
-                        </Badge>
-                      )}
-                    </Link>
-                  ))}
+                  {navItems.map((item) => {
+                    const active = isActive(item.href);
+                    return (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-all ${
+                          active
+                            ? 'bg-orange-600 text-white font-semibold shadow-sm'
+                            : 'text-muted-foreground hover:bg-muted/60 hover:text-primary'
+                        }`}
+                      >
+                        <item.icon className={`h-4 w-4 ${active ? 'text-white' : ''}`} />
+                        {item.label}
+                        {item.label === 'Bookings' && newBookingsCount > 0 && (
+                          <Badge className={`ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-black text-[10px] ${
+                            active ? 'bg-white text-orange-600' : 'bg-primary text-primary-foreground'
+                          }`}>
+                            {newBookingsCount}
+                          </Badge>
+                        )}
+                      </Link>
+                    );
+                  })}
                 </nav>
                 <Separator className="my-4" />
                 <nav className="grid gap-1 px-4 text-sm font-medium">
-                  {accountItems.map((item) => (
-                    <Link
-                      key={item.label}
-                      href={item.href}
-                      className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-                    >
-                      <item.icon className="h-4 w-4" />
-                      {item.label}
-                    </Link>
-                  ))}
+                  {accountItems.map((item) => {
+                    const active = isActive(item.href);
+                    return (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-all ${
+                          active
+                            ? 'bg-orange-600 text-white font-semibold shadow-sm'
+                            : 'text-muted-foreground hover:bg-muted/60 hover:text-primary'
+                        }`}
+                      >
+                        <item.icon className={`h-4 w-4 ${active ? 'text-white' : ''}`} />
+                        {item.label}
+                      </Link>
+                    );
+                  })}
                 </nav>
               </div>
             </SheetContent>

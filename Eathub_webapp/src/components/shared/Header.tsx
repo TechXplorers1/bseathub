@@ -44,7 +44,7 @@ import {
 } from '../ui/dropdown-menu';
 
 import { useRestaurants } from '@/context/RestaurantProvider';
-import { clearAuthSession, getValidToken, searchDiscoveryCatalog } from '@/services/api';
+import { ADMIN_EMAIL, clearAuthSession, getValidToken, searchDiscoveryCatalog } from '@/services/api';
 import type { Chef } from '@/lib/types';
 
 const Cart = dynamic(() => import('./Cart').then((m) => m.Cart), { ssr: false });
@@ -353,8 +353,11 @@ export function Header({ className, style }: HeaderProps) {
   };
 
   const dashboard = (() => {
-    if (!auth.role) return null;
+    if (!auth.role || !auth.token) return null;
     const role = auth.role.toUpperCase();
+    if (role === 'ADMIN' && (auth.email || '').trim().toLowerCase() !== ADMIN_EMAIL) {
+      return null;
+    }
     const map: Record<string, { label: string; href: string }> = {
       ADMIN: { label: 'Admin Dashboard', href: '/admin/dashboard' },
       USER: { label: 'User Dashboard', href: '/dashboard' },

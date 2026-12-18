@@ -24,6 +24,7 @@ import { Label } from '@/components/ui/label';
 import { signInWithPopup } from 'firebase/auth';
 import { auth as firebaseAuth, googleProvider } from '@/lib/firebase';
 import { PhoneNumberInput } from '@/components/ui/phone-number-input';
+import { OtpResendControl } from '@/components/shared/OtpResendControl';
 import {
   buildFullPhoneNumber,
   DEFAULT_COUNTRY_CODE,
@@ -52,11 +53,13 @@ export default function LoginPage() {
   });
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
+  const [isRegOtpExpired, setIsRegOtpExpired] = useState(false);
 
   // Forgot Password States
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotOtpSent, setForgotOtpSent] = useState(false);
+  const [isForgotOtpExpired, setIsForgotOtpExpired] = useState(false);
   const [resetData, setResetData] = useState({
     otp: '',
     newPassword: '',
@@ -171,8 +174,11 @@ export default function LoginPage() {
       });
 
       setOpen(false);
-      if (response.role === 'ADMIN') {
-        router.push('/admin/dashboard');
+      const redirectParam = typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('redirect')
+        : null;
+      if (response.role === 'ADMIN' && String(response.email || '').toLowerCase() === 'admin@gmail.com') {
+        router.push(redirectParam && redirectParam.startsWith('/admin') ? redirectParam : '/admin/dashboard');
       } else {
         router.push('/');
       }
@@ -285,6 +291,44 @@ export default function LoginPage() {
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendRegOtp = async () => {
+    try {
+      await sendOtp(regForm.email);
+      setOtp('');
+      setIsRegOtpExpired(false);
+      toast({
+        title: 'OTP Resent',
+        description: `A new verification code has been sent to ${regForm.email}.`,
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Resend Failed',
+        description: error.message || 'Could not resend OTP.',
+      });
+      throw error;
+    }
+  };
+
+  const handleResendForgotOtp = async () => {
+    try {
+      await forgotPassword(forgotEmail);
+      setResetData((prev) => ({ ...prev, otp: '' }));
+      setIsForgotOtpExpired(false);
+      toast({
+        title: 'OTP Resent',
+        description: `A new verification code has been sent to ${forgotEmail}.`,
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Resend Failed',
+        description: error.message || 'Could not resend OTP.',
+      });
+      throw error;
     }
   };
 
@@ -564,7 +608,7 @@ export default function LoginPage() {
                       </div>
 
                       {otpSent && (
-                        <div className="sm:col-span-2 space-y-1 animate-in fade-in slide-in-from-top-1 duration-300">
+                        <div className="sm:col-span-2 space-y-2 animate-in fade-in slide-in-from-top-1 duration-300">
                           <Label className="text-[10px] sm:text-xs font-bold text-primary uppercase ml-1">Enter Verification Code (OTP)</Label>
                           <div className="relative">
                             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-primary" />
@@ -574,10 +618,17 @@ export default function LoginPage() {
                               placeholder="123456"
                               className="pl-9 h-10 border-primary/30 focus:border-primary"
                               maxLength={6}
+                              disabled={loading || isRegOtpExpired}
                               required
                             />
                           </div>
                           <p className="text-[10px] text-muted-foreground ml-1">Check your email for the code.</p>
+                          <OtpResendControl
+                            isActive={isRegistering && otpSent}
+                            onResend={handleResendRegOtp}
+                            onExpiredChange={setIsRegOtpExpired}
+                            disabled={loading}
+                          />
                         </div>
                       )}
                     </div>
@@ -585,7 +636,7 @@ export default function LoginPage() {
                 </div>
 
                 <div className="space-y-2 sm:space-y-3 pt-4">
-                  <Button type="submit" className="w-full h-11 sm:h-12 text-base sm:text-lg font-bold shadow-xl shadow-primary/20" disabled={loading}>
+                  <Button type="submit" className="w-full h-11 sm:h-12 text-base sm:text-lg font-bold shadow-xl shadow-primary/20" disabled={loading || (otpSent && isRegOtpExpired)}>
                     {loading ? 'Processing...' : (otpSent ? 'Verify & Complete Registration' : 'Send OTP')}
                   </Button>
 
@@ -656,9 +707,16 @@ export default function LoginPage() {
                         placeholder="123456"
                         className="h-10 sm:h-11 text-center font-bold tracking-[0.5em]"
                         maxLength={6}
+                        disabled={loading || isForgotOtpExpired}
                         required
                       />
                     </div>
+                    <OtpResendControl
+                      isActive={isForgotPassword && forgotOtpSent}
+                      onResend={handleResendForgotOtp}
+                      onExpiredChange={setIsForgotOtpExpired}
+                      disabled={loading}
+                    />
                     <div className="space-y-1">
                       <Label className="text-[10px] sm:text-xs font-bold uppercase text-muted-foreground ml-1">New Password</Label>
                       <div className="relative">
@@ -700,7 +758,7 @@ export default function LoginPage() {
                       </div>
                     </div>
                   </div>
-                  <Button type="submit" className="w-full h-10 sm:h-11 font-bold shadow-lg shadow-primary/20" disabled={loading}>
+                  <Button type="submit" className="w-full h-10 sm:h-11 font-bold shadow-lg shadow-primary/20" disabled={loading || isForgotOtpExpired}>
                     {loading ? 'Resetting...' : 'Update Password'}
                   </Button>
                   <Button

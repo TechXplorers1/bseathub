@@ -17,11 +17,12 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { useHeader } from '@/context/HeaderProvider';
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetHeader } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { fetchHomeFoodById, fetchMyOrders } from '@/services/api';
+import { getUnseenSidebarCount, markSidebarIdsSeen } from '@/lib/sidebar-badge';
 
 const navItems = [
   { href: "/home-food-dashboard", icon: Home, label: "Overview" },
@@ -33,7 +34,7 @@ const navItems = [
 ];
 
 const accountItems = [
-  { href: "/home-food-dashboard/settings", icon: Settings, label: "Settings" },
+  { href: "/home-food-dashboard/settings", icon: Settings, label: "Profile & Settings" },
   { href: "/home-food-dashboard/support", icon: LifeBuoy, label: "Support" },
 ];
 
@@ -43,11 +44,32 @@ export default function HomeFoodDashboardLayout({
   children: React.ReactNode;
 }) {
   const { setHeaderTitle, setHeaderPath } = useHeader();
+  const pathname = usePathname();
   const router = useRouter();
+
+  const isActive = (href: string) => {
+    if (href === '#') return false;
+    if (href === '/home-food-dashboard') return pathname === '/home-food-dashboard';
+    return pathname === href || pathname?.startsWith(`${href}/`);
+  };
 
   const [kitchenName, setKitchenName] = useState("Maria's Kitchen");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [newOrdersCount, setNewOrdersCount] = useState<number>(0);
+  const pendingOrderIdsRef = useRef<string[]>([]);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  const isOnOrdersScreen = (p: string | null) =>
+    p === '/home-food-dashboard/orders' || Boolean(p?.startsWith('/home-food-dashboard/orders/'));
+
+  useEffect(() => {
+    if (isOnOrdersScreen(pathname)) {
+      const homeFoodId = localStorage.getItem('homeFoodId') || 'homefood';
+      markSidebarIdsSeen(`seenHomeFoodOrders_${homeFoodId}`, pendingOrderIdsRef.current);
+      setNewOrdersCount(0);
+    }
+  }, [pathname]);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -74,8 +96,17 @@ export default function HomeFoodDashboardLayout({
     const fetchOrdersCount = async () => {
       try {
         const orders = await fetchMyOrders();
-        // Count 'Confirmed' orders (initial status)
-        const count = orders.filter(o => o.currentStatusId === 'Confirmed').length;
+        const homeFoodId = localStorage.getItem('homeFoodId') || 'homefood';
+        // Count unseen 'Confirmed' orders (initial status)
+        const pendingIds = orders
+          .filter(o => o.currentStatusId === 'Confirmed' && o.id)
+          .map(o => String(o.id));
+        pendingOrderIdsRef.current = pendingIds;
+        const count = getUnseenSidebarCount(
+          `seenHomeFoodOrders_${homeFoodId}`,
+          pendingIds,
+          isOnOrdersScreen(pathnameRef.current)
+        );
         setNewOrdersCount(count);
       } catch (err) {
         console.warn("Failed to fetch new orders count:", err);
@@ -106,40 +137,56 @@ export default function HomeFoodDashboardLayout({
   const NavContent = () => (
     <div className="flex h-full flex-col gap-2">
       <div className="flex-1 py-2">
-        <nav className="grid items-start px-2 text-sm font-medium lg:px-4">
-          {navItems.map(item => (
-            <Link
-              key={item.label}
-              href={item.href}
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-            >
-              <item.icon className="h-4 w-4" />
-              {item.label}
-              {item.label === 'Orders' && newOrdersCount > 0 && (
-                <Badge className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground font-black text-[10px]">
-                  {newOrdersCount}
-                </Badge>
-              )}
-            </Link>
-          ))}
+        <nav className="grid items-start gap-1 px-2 text-sm font-medium lg:px-4">
+          {navItems.map(item => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                onClick={() => setIsMobileMenuOpen(false)}
+                className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-all ${
+                  active
+                    ? 'bg-orange-600 text-white font-semibold shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-primary'
+                }`}
+              >
+                <item.icon className={`h-4 w-4 ${active ? 'text-white' : ''}`} />
+                {item.label}
+                {item.label === 'Orders' && newOrdersCount > 0 && (
+                  <Badge className={`ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-black text-[10px] ${
+                    active ? 'bg-white text-orange-600' : 'bg-primary text-primary-foreground'
+                  }`}>
+                    {newOrdersCount}
+                  </Badge>
+                )}
+              </Link>
+            );
+          })}
         </nav>
         <Separator className="my-4" />
-        <nav className="grid items-start px-2 text-sm font-medium lg:px-4">
-          {accountItems.map(item => (
-            <Link
-              key={item.label}
-              href={item.href}
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-primary"
-            >
-              <item.icon className="h-4 w-4" />
-              {item.label}
-            </Link>
-          ))}
+        <nav className="grid items-start gap-1 px-2 text-sm font-medium lg:px-4">
+          {accountItems.map(item => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                onClick={() => setIsMobileMenuOpen(false)}
+                className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-all ${
+                  active
+                    ? 'bg-orange-600 text-white font-semibold shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-primary'
+                }`}
+              >
+                <item.icon className={`h-4 w-4 ${active ? 'text-white' : ''}`} />
+                {item.label}
+              </Link>
+            );
+          })}
           <button
             onClick={handleLogout}
-            className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:text-destructive"
+            className="flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all hover:bg-red-50 hover:text-destructive"
           >
             <LogOut className="h-4 w-4" />
             Logout

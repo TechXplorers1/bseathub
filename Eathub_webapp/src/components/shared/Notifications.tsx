@@ -20,7 +20,7 @@ export function Notifications({ onClose }: { onClose?: () => void }) {
     if (t === 'ORDER') return <ShoppingBag className="h-5 w-5 text-blue-600" />;
     if (t === 'BOOKING') return <ChefHat className="h-5 w-5 text-emerald-600" />;
     if (t === 'REVIEW') return <Star className="h-5 w-5 text-amber-600" />;
-    if (title?.toLowerCase().includes('offer')) return <Flame className="h-5 w-5 text-orange-600" />;
+    if (t === 'OFFER' || title?.toLowerCase().includes('offer')) return <Flame className="h-5 w-5 text-orange-600" />;
     return <Info className="h-5 w-5 text-slate-600" />;
   };
 
@@ -29,6 +29,7 @@ export function Notifications({ onClose }: { onClose?: () => void }) {
     if (t === 'ORDER') return 'bg-blue-50';
     if (t === 'BOOKING') return 'bg-emerald-50';
     if (t === 'REVIEW') return 'bg-amber-50';
+    if (t === 'OFFER') return 'bg-orange-50';
     return 'bg-slate-50';
   };
 
@@ -65,6 +66,13 @@ export function Notifications({ onClose }: { onClose?: () => void }) {
         navigateUrl = '/home-food-dashboard/feedback';
       } else {
         navigateUrl = '/dashboard';
+      }
+    } else if (type === 'OFFER') {
+      const ref = notification.referenceId || '';
+      if (ref.startsWith('restaurant/') || ref.startsWith('home-food/')) {
+        navigateUrl = `/${ref}`;
+      } else {
+        navigateUrl = '/offers/pct';
       }
     }
 

@@ -33,6 +33,7 @@ import {
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { AddDishDialog } from '@/components/dashboard/home-food/AddDishDialog';
 import { OfferDialog } from '@/components/dashboard/OfferDialog';
+import { OfferCancellationDialog } from '@/components/dashboard/OfferCancellationDialog';
 import { useToast } from '@/hooks/use-toast';
 import {
   addHomeFoodDish,
@@ -40,7 +41,9 @@ import {
   updateMenuItem,
   deleteMenuItem,
   toggleFeatured,
-  updateStatus
+  updateStatus,
+  cancelOfferWithAnnouncement,
+  type OfferCancelPayload,
 } from '@/services/api';
 
 export type MenuItem = {
@@ -70,6 +73,8 @@ export default function MenuPage() {
   const [editingDish, setEditingDish] = useState<MenuItem | null>(null);
   const [isOfferDialogOpen, setIsOfferDialogOpen] = useState(false);
   const [selectedOfferItem, setSelectedOfferItem] = useState<MenuItem | null>(null);
+  const [isCancelOfferDialogOpen, setIsCancelOfferDialogOpen] = useState(false);
+  const [cancelOfferItem, setCancelOfferItem] = useState<MenuItem | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const { toast } = useToast();
@@ -242,6 +247,13 @@ export default function MenuPage() {
 
   const handleSaveOffer = async (offerData: any) => {
     if (!selectedOfferItem) return;
+    if (selectedOfferItem.isOnOffer && !offerData.isOnOffer) {
+      setCancelOfferItem(selectedOfferItem);
+      setIsCancelOfferDialogOpen(true);
+      setIsOfferDialogOpen(false);
+      setSelectedOfferItem(null);
+      return;
+    }
     try {
       const payload = {
         ...selectedOfferItem,
@@ -270,6 +282,27 @@ export default function MenuPage() {
       setSelectedOfferItem(null);
     } catch (err) {
       toast({ title: "Error", description: "Failed to save offer", variant: "destructive" });
+    }
+  };
+
+  const handleConfirmCancelOffer = async (payload: OfferCancelPayload) => {
+    if (!cancelOfferItem) return;
+    try {
+      const res = await cancelOfferWithAnnouncement(cancelOfferItem.id, payload);
+      setMenuItems(prev => prev.map(i => i.id === cancelOfferItem.id ? { ...i, isOnOffer: false } : i));
+      toast({
+        title: "Offer Cancelled",
+        description: payload.notifyUsers
+          ? `Announcement sent to ${res.notifiedCount} user${res.notifiedCount === 1 ? '' : 's'}.`
+          : "Offer deactivated without sending an announcement.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Error",
+        description: err?.message || "Failed to cancel offer",
+        variant: "destructive",
+      });
+      throw err;
     }
   };
 
@@ -406,6 +439,17 @@ export default function MenuPage() {
                             }}>
                                 Offers
                             </DropdownMenuItem>
+                            {item.isOnOffer && (
+                              <DropdownMenuItem
+                                className="text-orange-600 font-semibold"
+                                onClick={() => {
+                                  setCancelOfferItem(item);
+                                  setIsCancelOfferDialogOpen(true);
+                                }}
+                              >
+                                Cancel Offer &amp; Announce
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem className="text-destructive" onClick={() => handleDelete(item.id)}>Delete</DropdownMenuItem>
                           </DropdownMenuContent>
@@ -465,6 +509,20 @@ export default function MenuPage() {
             ...meta
           };
         })() : undefined}
+      />
+
+      <OfferCancellationDialog
+        isOpen={isCancelOfferDialogOpen}
+        onClose={() => {
+          setIsCancelOfferDialogOpen(false);
+          setCancelOfferItem(null);
+        }}
+        onConfirm={handleConfirmCancelOffer}
+        item={cancelOfferItem}
+        providerName={
+          (cancelOfferItem as any)?.providerName ||
+          (typeof window !== 'undefined' ? localStorage.getItem('userName') || undefined : undefined)
+        }
       />
     </>
   );

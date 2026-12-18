@@ -11,7 +11,9 @@ import {
     Search, 
     Loader2,
     PlusCircle,
-    Package
+    Package,
+    Settings,
+    Trash2
 } from 'lucide-react';
 import {
     Card,
@@ -40,6 +42,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { OfferDialog } from './OfferDialog';
+import { OfferCancellationDialog } from './OfferCancellationDialog';
 import { useToast } from '@/hooks/use-toast';
 import * as api from '@/services/api';
 import type { MenuItem } from '@/lib/types';
@@ -57,6 +60,8 @@ export function OffersManagement({ providerId, type }: OffersManagementProps) {
     const [searchQuery, setSearchQuery] = React.useState('');
     const [selectedItem, setSelectedItem] = React.useState<any>(null);
     const [isOfferDialogOpen, setIsOfferDialogOpen] = React.useState(false);
+    const [cancelTargetItem, setCancelTargetItem] = React.useState<any>(null);
+    const [isCancelDialogOpen, setIsCancelDialogOpen] = React.useState(false);
     const { toast } = useToast();
 
     const loadData = React.useCallback(async () => {
@@ -100,6 +105,13 @@ export function OffersManagement({ providerId, type }: OffersManagementProps) {
 
     const handleSaveOffer = async (offerData: any) => {
         if (!selectedItem) return;
+        if (selectedItem.isOnOffer && !offerData.isOnOffer) {
+            setCancelTargetItem(selectedItem);
+            setIsCancelDialogOpen(true);
+            setIsOfferDialogOpen(false);
+            setSelectedItem(null);
+            return;
+        }
         try {
             const payload = {
                 ...selectedItem,
@@ -128,6 +140,27 @@ export function OffersManagement({ providerId, type }: OffersManagementProps) {
             setSelectedItem(null);
         } catch (err) {
             toast({ title: "Error", description: "Failed to save offer", variant: "destructive" });
+        }
+    };
+
+    const handleConfirmCancelOffer = async (payload: api.OfferCancelPayload) => {
+        if (!cancelTargetItem) return;
+        try {
+            const res = await api.cancelOfferWithAnnouncement(cancelTargetItem.id, payload);
+            toast({
+                title: "Offer Cancelled",
+                description: payload.notifyUsers
+                    ? `Announcement sent to ${res.notifiedCount} user${res.notifiedCount === 1 ? '' : 's'}.`
+                    : "Offer deactivated without sending an announcement.",
+            });
+            await loadData();
+        } catch (err: any) {
+            toast({
+                title: "Error",
+                description: err?.message || "Failed to cancel offer",
+                variant: "destructive",
+            });
+            throw err;
         }
     };
 
@@ -253,15 +286,9 @@ export function OffersManagement({ providerId, type }: OffersManagementProps) {
                                                     variant="destructive" 
                                                     size="sm" 
                                                     className="font-bold bg-red-100 text-red-700 hover:bg-red-200 border-none transition-colors"
-                                                    onClick={async () => {
-                                                        if (!confirm('Are you sure you want to cancel this offer?')) return;
-                                                        try {
-                                                            await api.updateMenuItem(item.id, { ...item, isOnOffer: false });
-                                                            toast({ title: "Offer Cancelled" });
-                                                            loadData();
-                                                        } catch (e) {
-                                                            toast({ title: "Error", variant: "destructive" });
-                                                        }
+                                                    onClick={() => {
+                                                        setCancelTargetItem(item);
+                                                        setIsCancelDialogOpen(true);
                                                     }}
                                                 >
                                                     <Trash2 size={14} className="mr-1.5" /> Cancel Offer
@@ -297,9 +324,21 @@ export function OffersManagement({ providerId, type }: OffersManagementProps) {
                     ...(selectedItem.offerMetaData ? JSON.parse(selectedItem.offerMetaData) : {})
                 } : undefined}
             />
+
+            <OfferCancellationDialog
+                isOpen={isCancelDialogOpen}
+                onClose={() => {
+                    setIsCancelDialogOpen(false);
+                    setCancelTargetItem(null);
+                }}
+                onConfirm={handleConfirmCancelOffer}
+                item={cancelTargetItem}
+                providerName={
+                    cancelTargetItem?.providerName ||
+                    allItems[0]?.providerName ||
+                    (typeof window !== 'undefined' ? localStorage.getItem('userName') || undefined : undefined)
+                }
+            />
         </div>
     );
 }
-
-// Helper icons required
-import { Settings, Trash2 } from 'lucide-react';

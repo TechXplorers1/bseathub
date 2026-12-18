@@ -26,6 +26,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Eye, EyeOff, User } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { sendOtp, verifyOtp } from '@/services/api';
+import { PartnerOtpDialog } from '@/components/partner/PartnerOtpDialog';
 
 // === SCHEMAS ===
 const registrationSchema = z.object({
@@ -135,6 +136,23 @@ export function HomeFoodRegistrationDialog({
       });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    try {
+      await sendOtp(form.getValues().email);
+      toast({
+        title: 'OTP Resent',
+        description: `A new verification code has been sent to ${form.getValues().email}.`,
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Resend Failed',
+        description: error.message || 'Could not resend OTP.',
+      });
+      throw error;
     }
   };
 
@@ -311,43 +329,15 @@ export function HomeFoodRegistrationDialog({
       </Dialog>
 
       {/* OTP Verification Dialog */}
-      <Dialog open={isOtpDialogOpen} onOpenChange={setIsOtpDialogOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold">Verify Your Email</DialogTitle>
-            <DialogDescription className="text-sm">
-              We've sent a 6-digit code to <span className="font-semibold">{form.getValues().email}</span>
-            </DialogDescription>
-          </DialogHeader>
-
-          <Form {...otpForm}>
-            <form onSubmit={otpForm.handleSubmit(handleVerifyOtp)} className="space-y-6 py-2">
-              <FormField
-                control={otpForm.control}
-                name="otp"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        placeholder="000000"
-                        className="text-center text-2xl font-bold tracking-[0.5em] h-14 border-2 focus-visible:ring-orange-500"
-                        maxLength={6}
-                        disabled={isSubmitting}
-                        autoFocus
-                      />
-                    </FormControl>
-                    <FormMessage className="text-center text-xs" />
-                  </FormItem>
-                )}
-              />
-              <Button type="submit" className="w-full h-11 text-base bg-orange-600 hover:bg-orange-700" disabled={isSubmitting}>
-                {isSubmitting ? 'Verifying...' : 'Verify & Register'}
-              </Button>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
+      <PartnerOtpDialog
+        isOpen={isOtpDialogOpen}
+        onOpenChange={setIsOtpDialogOpen}
+        email={form.getValues().email}
+        otpForm={otpForm}
+        isSubmitting={isSubmitting}
+        onVerify={handleVerifyOtp}
+        onResendOtp={handleResendOtp}
+      />
     </>
   );
 }

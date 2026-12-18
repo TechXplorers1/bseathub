@@ -1,6 +1,7 @@
 // src/services/api.ts
 export const BASE_URL = 'http://localhost:8085/api/v1';
 export const AUTH_URL = `${BASE_URL}/auth`;
+export const ADMIN_EMAIL = 'admin@gmail.com';
 
 const AUTH_STORAGE_KEYS = [
     'token',
@@ -65,6 +66,72 @@ function createAuthError(message = 'Your session has expired. Please sign in aga
     const err = new Error(message);
     (err as any).status = status;
     return err;
+}
+
+function decodeJwtPayload(token: string): Record<string, any> | null {
+    try {
+        const parts = token.split('.');
+        if (parts.length !== 3) return null;
+        const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const json = decodeURIComponent(
+            atob(base64)
+                .split('')
+                .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                .join('')
+        );
+        return JSON.parse(json);
+    } catch {
+        return null;
+    }
+}
+
+export function isLocalAdminSession(): boolean {
+    const token = getValidToken();
+    if (!token) return false;
+    const role = (localStorage.getItem('userRole') || '').toUpperCase();
+    const email = (localStorage.getItem('userEmail') || '').trim().toLowerCase();
+    if (role !== 'ADMIN' || email !== ADMIN_EMAIL) return false;
+    const payload = decodeJwtPayload(token);
+    if (!payload) return false;
+    return (
+        String(payload.sub || '').trim().toLowerCase() === ADMIN_EMAIL &&
+        String(payload.role || '').toUpperCase() === 'ADMIN'
+    );
+}
+
+export async function verifyAdminAccess(): Promise<{
+    authorized: boolean;
+    reason: 'ok' | 'unauthenticated' | 'forbidden';
+}> {
+    const token = getValidToken();
+    if (!token) {
+        return { authorized: false, reason: 'unauthenticated' };
+    }
+    if (!isLocalAdminSession()) {
+        return { authorized: false, reason: 'forbidden' };
+    }
+    try {
+        const res = await fetch(`${AUTH_URL}/admin/verify`, {
+            headers: {
+                'Authorization': `Bearer ${token}`,
+            },
+            cache: 'no-store',
+        });
+        if (res.status === 401) {
+            clearAuthSession();
+            return { authorized: false, reason: 'unauthenticated' };
+        }
+        if (res.status === 403 || !res.ok) {
+            return { authorized: false, reason: 'forbidden' };
+        }
+        const data = await res.json();
+        if (data?.authorized === true && String(data?.email || '').toLowerCase() === ADMIN_EMAIL) {
+            return { authorized: true, reason: 'ok' };
+        }
+        return { authorized: false, reason: 'forbidden' };
+    } catch {
+        return { authorized: false, reason: 'forbidden' };
+    }
 }
 
 export const fetchRestaurants = async () => {
@@ -183,6 +250,39 @@ export const updateMenuItem = async (menuItemId: string, payload: any): Promise<
     if (!res.ok) {
         const error = await res.text();
         throw new Error(error || "Failed to update menu item");
+    }
+
+    return res.json();
+};
+
+export interface OfferCancelPayload {
+    reason: string;
+    announcementTitle?: string;
+    announcementMessage?: string;
+    notifyUsers: boolean;
+    audience: 'ALL_CUSTOMERS' | 'TARGETED';
+}
+
+export interface OfferCancelResponse {
+    item: any;
+    notifiedCount: number;
+    announcementTitle: string;
+    announcementMessage: string;
+}
+
+export const cancelOfferWithAnnouncement = async (
+    menuItemId: string,
+    payload: OfferCancelPayload
+): Promise<OfferCancelResponse> => {
+    const res = await fetch(`${BASE_URL}/menu/${menuItemId}/offer/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+        const error = await res.text();
+        throw new Error(error || "Failed to cancel offer");
     }
 
     return res.json();
@@ -849,13 +949,31 @@ export const fetchPopularDishes = async () => {
 };
 
 export const fetchAllPlatformOrders = async (): Promise<OrderResponse[]> => {
-    const res = await fetch(`${BASE_URL}/orders/all`);
+    const token = getValidToken();
+    if (!token) throw createAuthError('Admin sign-in required.');
+    const res = await fetch(`${BASE_URL}/orders/all`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+    });
+    if (res.status === 401) {
+        clearAuthSession();
+        throw createAuthError();
+    }
+    if (res.status === 403) throw createAuthError('Admin access required.', 403);
     if (!res.ok) throw new Error("Failed to fetch all platform orders");
     return res.json();
 };
 
 export const fetchAllPlatformBookings = async (): Promise<any[]> => {
-    const res = await fetch(`${BASE_URL}/chef-bookings/all`);
+    const token = getValidToken();
+    if (!token) throw createAuthError('Admin sign-in required.');
+    const res = await fetch(`${BASE_URL}/chef-bookings/all`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+    });
+    if (res.status === 401) {
+        clearAuthSession();
+        throw createAuthError();
+    }
+    if (res.status === 403) throw createAuthError('Admin access required.', 403);
     if (!res.ok) throw new Error("Failed to fetch all platform bookings");
     return res.json();
 };

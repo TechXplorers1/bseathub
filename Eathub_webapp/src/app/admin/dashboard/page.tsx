@@ -9,7 +9,7 @@ import { AnalyticsCharts } from '@/components/admin/AnalyticsCharts';
 import { RecentActivity } from '@/components/admin/RecentActivity';
 import { RegistrationsTable } from '@/components/admin/RegistrationsTable';
 import { OrdersTable } from '@/components/admin/OrdersTable';
-import { BookingsTable } from '@/components/admin/BookingsTable';
+import { BookingsTable, type AdminProviderBooking } from '@/components/admin/BookingsTable';
 import type {
   PendingRegistration,
   PlatformOrder,
@@ -210,6 +210,40 @@ export default function AdminDashboardPage() {
     }));
   }, [rawOrders]);
 
+  const { liveRestaurantBookings, liveHomeFoodBookings } = useMemo(() => {
+    const normalizeStatus = (s?: string): PlatformOrder['status'] => {
+      if (s === 'Delivered' || s === 'Cancelled' || s === 'Preparing' || s === 'Out for Delivery' || s === 'Confirmed') {
+        return s;
+      }
+      return 'Pending';
+    };
+
+    const toBooking = (o: any, sourceType: 'Restaurant' | 'HomeFood'): AdminProviderBooking => ({
+      id: o.id,
+      customerName: o.customerName || 'Customer',
+      partnerName: o.sourceName || (sourceType === 'HomeFood' ? 'Home Food' : 'Restaurant'),
+      amount: Number(o.totalAmount || 0),
+      status: normalizeStatus(o.currentStatusId),
+      date: o.orderPlacedAt ? new Date(o.orderPlacedAt).toLocaleDateString() : '',
+      orderNotes: o.orderNotes || '',
+      sourceType,
+      deliveryAddress: o.deliveryAddress || '',
+    });
+
+    const restaurant: AdminProviderBooking[] = [];
+    const homeFood: AdminProviderBooking[] = [];
+
+    for (const o of rawOrders) {
+      if ((o.sourceType || '').toLowerCase() === 'homefood') {
+        homeFood.push(toBooking(o, 'HomeFood'));
+      } else {
+        restaurant.push(toBooking(o, 'Restaurant'));
+      }
+    }
+
+    return { liveRestaurantBookings: restaurant, liveHomeFoodBookings: homeFood };
+  }, [rawOrders]);
+
   const liveBookings = useMemo<AdminChefBooking[]>(() => {
     const normalizeStatus = (s?: string): AdminChefBooking['status'] => {
       if (s === 'Confirmed' || s === 'Completed' || s === 'Cancelled') return s;
@@ -239,8 +273,8 @@ export default function AdminDashboardPage() {
       case 'overview': return 'Admin Dashboard';
       case 'registrations': return 'Registrations';
       case 'orders': return 'Orders';
-      case 'bookings': return 'Chef Bookings';
-      case 'settings': return 'Settings';
+      case 'bookings': return 'Bookings';
+      case 'settings': return 'Profile & Settings';
       default: return 'Admin';
     }
   };
@@ -276,7 +310,11 @@ export default function AdminDashboardPage() {
       )}
 
       {activeTab === 'bookings' && (
-        <BookingsTable bookings={liveBookings} />
+        <BookingsTable
+          bookings={liveBookings}
+          restaurantBookings={liveRestaurantBookings}
+          homeFoodBookings={liveHomeFoodBookings}
+        />
       )}
 
       {/* ✅ Settings: Show sub-tabs (horizontal) + content — as in your image */}

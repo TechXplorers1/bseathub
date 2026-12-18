@@ -7,28 +7,29 @@ import {
   Home,
   Users,
   ClipboardList,
-  ChefHat,
+  CalendarDays,
   Settings,
   LifeBuoy,
   LogOut,
   Menu,
   X,
 } from 'lucide-react';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { Separator } from '@/components/ui/separator';
 import { useHeader } from '@/context/HeaderProvider';
 import { Button } from '@/components/ui/button';
+import { clearAuthSession } from '@/services/api';
 
 const navItems = [
   { href: '/admin/dashboard?tab=overview', icon: Home, label: 'Overview', tab: 'overview' },
   { href: '/admin/dashboard?tab=registrations', icon: Users, label: 'Registrations', tab: 'registrations' },
   { href: '/admin/dashboard?tab=orders', icon: ClipboardList, label: 'Orders', tab: 'orders' },
-  { href: '/admin/dashboard?tab=bookings', icon: ChefHat, label: 'Chef Bookings', tab: 'bookings' },
+  { href: '/admin/dashboard?tab=bookings', icon: CalendarDays, label: 'Bookings', tab: 'bookings' },
 ];
 
 const accountItems = [
-  { href: '/admin/dashboard?tab=settings', icon: Settings, label: 'Settings' },
+  { href: '/admin/dashboard?tab=settings', icon: Settings, label: 'Profile & Settings' },
   { href: '#', icon: LifeBuoy, label: 'Support' },
   { href: '#', icon: LogOut, label: 'Logout' },
 ];
@@ -40,9 +41,16 @@ export default function AdminDashboardLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { setHeaderTitle, setHeaderPath } = useHeader();
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const currentTab = searchParams.get('tab') || 'overview';
+
+  const handleLogout = () => {
+    clearAuthSession();
+    setSidebarOpen(false);
+    router.replace('/login');
+  };
 
   useEffect(() => {
     setHeaderTitle('Admin');
@@ -76,13 +84,13 @@ export default function AdminDashboardLayout({
                 key={item.label}
                 href={item.href}
                 className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-colors ${active
-                  ? 'bg-orange-50 text-orange-600 font-medium'
+                  ? 'bg-orange-600 text-white font-semibold shadow-sm'
                   : 'text-muted-foreground hover:bg-emerald-50 hover:text-emerald-700'
                   }`}
                 onClick={() => setSidebarOpen(false)}
               >
                 <item.icon
-                  className={`h-4 w-4 flex-shrink-0 ${active ? 'text-orange-600' : 'text-muted-foreground'
+                  className={`h-4 w-4 flex-shrink-0 ${active ? 'text-white' : 'text-muted-foreground'
                     }`}
                 />
                 <span className="truncate">{item.label}</span>
@@ -95,6 +103,19 @@ export default function AdminDashboardLayout({
 
         <nav className="grid items-start gap-1 px-2 text-sm font-medium lg:px-4">
           {accountItems.map((item) => {
+            if (item.label === 'Logout') {
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-red-50 hover:text-destructive"
+                >
+                  <item.icon className="h-4 w-4 flex-shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            }
             const active =
               item.href === '/admin/dashboard?tab=settings' && currentTab === 'settings';
             return (
@@ -102,13 +123,13 @@ export default function AdminDashboardLayout({
                 key={item.label}
                 href={item.href}
                 className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-colors ${active
-                  ? 'bg-orange-50 text-orange-600 font-medium'
+                  ? 'bg-orange-600 text-white font-semibold shadow-sm'
                   : 'text-muted-foreground hover:bg-emerald-50 hover:text-emerald-700'
                   }`}
                 onClick={() => setSidebarOpen(false)}
               >
                 <item.icon
-                  className={`h-4 w-4 flex-shrink-0 ${active ? 'text-orange-600' : 'text-muted-foreground'
+                  className={`h-4 w-4 flex-shrink-0 ${active ? 'text-white' : 'text-muted-foreground'
                     }`}
                 />
                 <span className="truncate">{item.label}</span>

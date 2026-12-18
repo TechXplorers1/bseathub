@@ -1,7 +1,9 @@
 package com.eathub.common.controller;
 
 import com.eathub.common.dto.AuthDTOs.*;
+import com.eathub.common.entity.User;
 import com.eathub.common.service.AuthService;
+import com.eathub.common.service.UserService;
 import lombok.RequiredArgsConstructor;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final UserService userService;
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
@@ -46,6 +49,18 @@ public class AuthController {
     public ResponseEntity<?> getCurrentUser(@RequestHeader("Authorization") String token) {
         // The service should validate the token and return user details
         return ResponseEntity.ok(authService.getCurrentUser(token));
+    }
+
+    @GetMapping("/admin/verify")
+    public ResponseEntity<?> verifyAdmin(
+            @RequestHeader(value = "Authorization", required = false) String token) {
+        User admin = userService.requireAdmin(token);
+        return ResponseEntity.ok(Map.of(
+                "authorized", true,
+                "email", admin.getEmail(),
+                "role", admin.getRole().name(),
+                "name", admin.getName() != null ? admin.getName() : "EatHub Admin"
+        ));
     }
 
     @PostMapping("/forgot-password")

@@ -28,6 +28,25 @@ public class NotificationHistoryService {
         return notificationRepository.save(notification);
     }
 
+    @Transactional
+    public List<Notification> saveNotificationsBatch(List<String> userIds, String title, String message, String type, String refId) {
+        if (userIds == null || userIds.isEmpty()) return List.of();
+        List<Notification> batch = userIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .map(id -> Notification.builder()
+                        .userId(id)
+                        .title(title)
+                        .message(message)
+                        .type(type)
+                        .referenceId(refId)
+                        .isRead(false)
+                        .build())
+                .toList();
+        if (batch.isEmpty()) return List.of();
+        return notificationRepository.saveAll(batch);
+    }
+
     @Transactional(readOnly = true)
     public List<Notification> getNotificationsForUser(String userId) {
         return notificationRepository.findTop50ByUserIdOrderByCreatedAtDesc(userId);

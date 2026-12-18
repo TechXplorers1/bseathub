@@ -3,6 +3,7 @@ package com.eathub.common.controller;
 import com.eathub.common.dto.MenuItemDTO;
 import com.eathub.common.dto.MenuItemRequestDTO;
 import com.eathub.common.dto.MenuResponseDTO;
+import com.eathub.common.dto.OfferCancelRequestDTO;
 import com.eathub.common.entity.MenuCategory;
 import com.eathub.common.service.MenuService;
 import lombok.RequiredArgsConstructor;
@@ -76,6 +77,13 @@ public class MenuController {
             @PathVariable String id,
             @RequestBody MenuItemRequestDTO dto) {
         return menuService.update(id, dto);
+    }
+
+    @PostMapping("/{id}/offer/cancel")
+    public ResponseEntity<Map<String, Object>> cancelOffer(
+            @PathVariable String id,
+            @RequestBody(required = false) OfferCancelRequestDTO request) {
+        return ResponseEntity.ok(menuService.cancelOffer(id, request));
     }
 
     @PatchMapping("/{id}/featured")

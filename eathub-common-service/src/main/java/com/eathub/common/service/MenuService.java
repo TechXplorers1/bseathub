@@ -3,21 +3,37 @@ package com.eathub.common.service;
 import com.eathub.common.dto.MenuItemDTO;
 import com.eathub.common.dto.MenuItemRequestDTO;
 import com.eathub.common.dto.MenuResponseDTO;
+import com.eathub.common.dto.OfferCancelRequestDTO;
 import com.eathub.common.entity.MenuCategory;
 import com.eathub.common.entity.MenuItem;
+import com.eathub.common.entity.Notification;
 import com.eathub.common.entity.Offer;
 import com.eathub.common.entity.Restaurant;
+import com.eathub.common.entity.User;
+import com.eathub.common.entity.UserRole;
+import com.eathub.common.event.NotificationPushEvent;
+import com.eathub.common.repository.FavoriteRepository;
 import com.eathub.common.repository.HomeFoodProviderRepository;
 import com.eathub.common.repository.MenuCategoryRepository;
 import com.eathub.common.repository.MenuItemRepository;
+import com.eathub.common.repository.OrderRepository;
 import com.eathub.common.repository.RestaurantRepository;
+import com.eathub.common.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -29,6 +45,11 @@ public class MenuService {
     private final RestaurantRepository restaurantRepository;
     private final HomeFoodProviderRepository homeFoodProviderRepository;
     private final ImageStorageService imageStorageService;
+    private final UserRepository userRepository;
+    private final OrderRepository orderRepository;
+    private final FavoriteRepository favoriteRepository;
+    private final NotificationHistoryService notificationHistoryService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ================= IMPORT MENU =================
 
@@ -210,6 +231,149 @@ public class MenuService {
         }
 
         return mapToDTO(menuItemRepository.save(item));
+    }
+
+    @Transactional
+    @CacheEvict(value = {"restaurants", "homeFoods"}, allEntries = true)
+    public Map<String, Object> cancelOffer(String id, OfferCancelRequestDTO request) {
+        MenuItem item = menuItemRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Menu item not found: " + id));
+
+        Offer offer = item.getOffer();
+        String previousOfferType = offer != null && offer.getType() != null ? offer.getType() : "Special";
+        if (offer != null) {
+            offer.setIsActive(false);
+        }
+
+        MenuItem savedItem = menuItemRepository.save(item);
+
+        String providerId = null;
+        String providerName = "EatHub Partner";
+        String providerType = null;
+        String providerSlug = null;
+        String ownerId = null;
+
+        if (savedItem.getRestaurant() != null) {
+            providerId = savedItem.getRestaurant().getId();
+            providerName = savedItem.getRestaurant().getName();
+            providerType = "restaurant";
+            providerSlug = savedItem.getRestaurant().getSlug();
+            if (savedItem.getRestaurant().getOwner() != null) {
+                ownerId = savedItem.getRestaurant().getOwner().getId();
+            }
+        } else if (savedItem.getHomeFood() != null) {
+            providerId = savedItem.getHomeFood().getId();
+            providerName = savedItem.getHomeFood().getBrandName();
+            providerType = "home-food";
+            providerSlug = savedItem.getHomeFood().getSlug();
+            if (savedItem.getHomeFood().getOwner() != null) {
+                ownerId = savedItem.getHomeFood().getOwner().getId();
+            }
+        }
+
+        OfferCancelRequestDTO safeReq = request != null ? request : new OfferCancelRequestDTO();
+        boolean shouldNotify = safeReq.getNotifyUsers() == null || Boolean.TRUE.equals(safeReq.getNotifyUsers());
+        String reason = safeReq.getReason() != null ? safeReq.getReason().trim() : "";
+
+        String title = (safeReq.getAnnouncementTitle() != null && !safeReq.getAnnouncementTitle().isBlank())
+                ? safeReq.getAnnouncementTitle().trim()
+                : "Offer Ended: " + savedItem.getName() + " at " + providerName;
+
+        String body;
+        if (safeReq.getAnnouncementMessage() != null && !safeReq.getAnnouncementMessage().isBlank()) {
+            body = safeReq.getAnnouncementMessage().trim();
+        } else if (!reason.isBlank()) {
+            body = "The " + previousOfferType + " offer on " + savedItem.getName() + " at " + providerName
+                    + " has ended. Reason: " + reason;
+        } else {
+            body = "The " + previousOfferType + " offer on " + savedItem.getName() + " at " + providerName
+                    + " has ended.";
+        }
+
+        int notifiedCount = 0;
+        if (shouldNotify) {
+            List<User> recipients = resolveAnnouncementRecipients(
+                    safeReq.getAudience(), providerId, providerType, savedItem.getId(), ownerId);
+
+            if (!recipients.isEmpty()) {
+                String referenceId = (providerType != null && providerSlug != null && !providerSlug.isBlank())
+                        ? providerType + "/" + providerSlug
+                        : savedItem.getId();
+
+                List<String> recipientIds = recipients.stream()
+                        .map(User::getId)
+                        .collect(Collectors.toList());
+
+                List<Notification> savedNotifications = notificationHistoryService.saveNotificationsBatch(
+                        recipientIds, title, body, "OFFER", referenceId);
+
+                Map<String, String> notificationIdByUserId = savedNotifications.stream()
+                        .collect(Collectors.toMap(
+                                Notification::getUserId,
+                                Notification::getId,
+                                (first, second) -> first));
+
+                notifiedCount = recipients.size();
+
+                for (User recipient : recipients) {
+                    if (recipient.getFcmToken() != null && !recipient.getFcmToken().isBlank()) {
+                        Map<String, String> data = new HashMap<>();
+                        data.put("type", "OFFER");
+                        data.put("referenceId", referenceId);
+                        data.put("menuItemId", savedItem.getId());
+                        data.put("providerName", providerName);
+                        if (!reason.isBlank()) {
+                            data.put("reason", reason);
+                        }
+                        String notifId = notificationIdByUserId.get(recipient.getId());
+                        if (notifId != null) {
+                            data.put("id", notifId);
+                        }
+                        eventPublisher.publishEvent(
+                                new NotificationPushEvent(recipient.getFcmToken(), title, body, data));
+                    }
+                }
+            }
+        }
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("item", mapToDTO(savedItem));
+        result.put("notifiedCount", notifiedCount);
+        result.put("announcementTitle", title);
+        result.put("announcementMessage", body);
+        return result;
+    }
+
+    private List<User> resolveAnnouncementRecipients(
+            String audience,
+            String providerId,
+            String providerType,
+            String menuItemId,
+            String ownerId) {
+
+        List<User> rawUsers;
+        if ("TARGETED".equalsIgnoreCase(audience) && providerId != null) {
+            Set<String> targetUserIds = new LinkedHashSet<>();
+            if ("restaurant".equalsIgnoreCase(providerType)) {
+                targetUserIds.addAll(orderRepository.findDistinctCustomerIdsByRestaurantId(providerId));
+            } else if ("home-food".equalsIgnoreCase(providerType)) {
+                targetUserIds.addAll(orderRepository.findDistinctCustomerIdsByHomeFoodProviderId(providerId));
+            }
+            targetUserIds.addAll(favoriteRepository.findDistinctUserIdsByTargetIdIn(List.of(providerId, menuItemId)));
+
+            if (targetUserIds.isEmpty()) {
+                rawUsers = List.of();
+            } else {
+                rawUsers = userRepository.findAllById(targetUserIds);
+            }
+        } else {
+            rawUsers = userRepository.findByRole(UserRole.USER);
+        }
+
+        return rawUsers.stream()
+                .filter(Objects::nonNull)
+                .filter(u -> u.getId() != null && !u.getId().equals(ownerId))
+                .collect(Collectors.toList());
     }
 
     @Transactional

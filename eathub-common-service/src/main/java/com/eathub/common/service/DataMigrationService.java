@@ -1,5 +1,6 @@
 package com.eathub.common.service;
 
+import com.eathub.common.entity.Admin;
 import com.eathub.common.entity.Chef;
 import com.eathub.common.entity.ChefAddress;
 import com.eathub.common.entity.ChefLegalProfile;
@@ -9,15 +10,20 @@ import com.eathub.common.entity.HomeFoodLegalProfile;
 import com.eathub.common.entity.Restaurant;
 import com.eathub.common.entity.RestaurantAddress;
 import com.eathub.common.entity.RestaurantLegalProfile;
+import com.eathub.common.entity.User;
+import com.eathub.common.entity.UserRole;
+import com.eathub.common.repository.AdminRepository;
 import com.eathub.common.repository.ChefLegalProfileRepository;
 import com.eathub.common.repository.ChefRepository;
 import com.eathub.common.repository.HomeFoodLegalProfileRepository;
 import com.eathub.common.repository.HomeFoodProviderRepository;
 import com.eathub.common.repository.RestaurantLegalProfileRepository;
 import com.eathub.common.repository.RestaurantRepository;
+import com.eathub.common.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,10 +45,18 @@ public class DataMigrationService {
     private final HomeFoodLegalProfileRepository homeFoodLegalProfileRepository;
     private final ChefLegalProfileRepository chefLegalProfileRepository;
     private final ImageStorageService imageStorageService;
+    private final UserRepository userRepository;
+    private final AdminRepository adminRepository;
+    private final PasswordEncoder passwordEncoder;
 
     @EventListener(ApplicationReadyEvent.class)
     @Transactional
     public void runMigrations() {
+        try {
+            ensureDefaultAdminAccount();
+        } catch (Exception e) {
+            System.err.println("Admin seed warning: " + e.getMessage());
+        }
         try {
             migrateBase64Images();
         } catch (Exception e) {
@@ -52,6 +66,45 @@ public class DataMigrationService {
             migrateMissingCoordinates();
         } catch (Exception e) {
             System.err.println("Coordinate migration warning: " + e.getMessage());
+        }
+    }
+
+    @Transactional
+    public void ensureDefaultAdminAccount() {
+        User adminUser = userRepository.findByEmail(AuthService.ADMIN_EMAIL).orElse(null);
+        if (adminUser == null) {
+            adminUser = User.builder()
+                    .email(AuthService.ADMIN_EMAIL)
+                    .name("EatHub Admin")
+                    .password(passwordEncoder.encode(AuthService.ADMIN_DEFAULT_PASSWORD))
+                    .role(UserRole.ADMIN)
+                    .build();
+            adminUser = userRepository.save(adminUser);
+        } else {
+            boolean updated = false;
+            if (adminUser.getRole() != UserRole.ADMIN) {
+                adminUser.setRole(UserRole.ADMIN);
+                updated = true;
+            }
+            if (adminUser.getName() == null || adminUser.getName().isBlank()) {
+                adminUser.setName("EatHub Admin");
+                updated = true;
+            }
+            if (adminUser.getPassword() == null || !passwordEncoder.matches(AuthService.ADMIN_DEFAULT_PASSWORD, adminUser.getPassword())) {
+                adminUser.setPassword(passwordEncoder.encode(AuthService.ADMIN_DEFAULT_PASSWORD));
+                updated = true;
+            }
+            if (updated) {
+                adminUser = userRepository.save(adminUser);
+            }
+        }
+
+        User finalAdminUser = adminUser;
+        if (adminRepository.findByUser_Id(finalAdminUser.getId()).isEmpty()) {
+            adminRepository.save(Admin.builder()
+                    .user(finalAdminUser)
+                    .privileges("SUPER_ADMIN")
+                    .build());
         }
     }
 

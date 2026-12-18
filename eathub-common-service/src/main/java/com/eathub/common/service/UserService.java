@@ -3,11 +3,14 @@ package com.eathub.common.service;
 import com.eathub.common.dto.UserProfileDTO;
 import com.eathub.common.entity.User;
 import com.eathub.common.entity.UserProfile;
+import com.eathub.common.entity.UserRole;
 import com.eathub.common.repository.UserProfileRepository;
 import com.eathub.common.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +38,14 @@ public class UserService {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.UNAUTHORIZED, "Invalid or expired token");
         }
+    }
+
+    public User requireAdmin(String token) {
+        User user = getUserByToken(token);
+        if (user.getRole() != UserRole.ADMIN || !AuthService.ADMIN_EMAIL.equalsIgnoreCase(user.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin access required.");
+        }
+        return user;
     }
 
     public UserProfileDTO getUserProfile(String token) {

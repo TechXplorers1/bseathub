@@ -2,6 +2,7 @@ package com.eathub.common.controller;
 
 import com.eathub.common.dto.OrderDTO.*;
 import com.eathub.common.service.OrderService;
+import com.eathub.common.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +30,7 @@ import java.util.List;
 public class OrderController {
 
     private final OrderService orderService;
+    private final UserService userService;
 
     // ─── Place Order ────────────────────────────────────────────────────────
     @PostMapping
@@ -44,7 +46,9 @@ public class OrderController {
     }
 
     @GetMapping("/all")
-    public ResponseEntity<List<OrderResponse>> getAllOrders() {
+    public ResponseEntity<List<OrderResponse>> getAllOrders(
+            @RequestHeader(value = "Authorization", required = false) String token) {
+        userService.requireAdmin(token);
         return ResponseEntity.ok(orderService.getAllOrders());
     }
 

@@ -15,6 +15,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AuthService {
 
+    public static final String ADMIN_EMAIL = "admin@gmail.com";
+    public static final String ADMIN_DEFAULT_PASSWORD = "12345@Tx";
+
     private final UserRepository userRepository;
     private final UserProfileRepository userProfileRepository;
     private final RestaurantRepository restaurantRepository;
@@ -29,7 +32,11 @@ public class AuthService {
     public AuthResponse registerPartner(PartnerRegistrationRequest request) {
         Map<String, Object> data = request.getData();
         String type = request.getType();
-        String email = (String) data.get("email");
+        String email = data.get("email") != null ? data.get("email").toString().trim() : "";
+
+        if (ADMIN_EMAIL.equalsIgnoreCase(email)) {
+            throw new RuntimeException("This email is reserved for system administration.");
+        }
 
         if (userRepository.existsByEmail(email)) {
             throw new RuntimeException("Email already registered");
@@ -245,9 +252,21 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
+        String rawEmail = request.getEmail() != null ? request.getEmail().trim() : "";
+        String lookupEmail = ADMIN_EMAIL.equalsIgnoreCase(rawEmail) ? ADMIN_EMAIL : rawEmail;
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(lookupEmail)
                 .orElseThrow(() -> new RuntimeException("User not found"));
+
+        if (user.getRole() == UserRole.ADMIN || ADMIN_EMAIL.equalsIgnoreCase(user.getEmail())) {
+            if (!ADMIN_EMAIL.equalsIgnoreCase(user.getEmail()) || user.getRole() != UserRole.ADMIN) {
+                throw new RuntimeException("Unauthorized admin account");
+            }
+            if (request.getPassword() == null || user.getPassword() == null
+                    || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+                throw new RuntimeException("Invalid admin email or password");
+            }
+        }
 
         String providerId = null;
 
@@ -274,10 +293,15 @@ public class AuthService {
 
     @Transactional
     public AuthResponse googleLogin(GoogleLoginRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        String email = request.getEmail() != null ? request.getEmail().trim() : "";
+        if (ADMIN_EMAIL.equalsIgnoreCase(email)) {
+            throw new RuntimeException("Admin accounts must sign in using admin email and password.");
+        }
+
+        User user = userRepository.findByEmail(email)
                 .orElseGet(() -> {
                     User newUser = User.builder()
-                            .email(request.getEmail())
+                            .email(email)
                             .name(request.getName())
                             .avatarUrl(request.getPhotoUrl())
                             .role(UserRole.USER)
@@ -285,6 +309,10 @@ public class AuthService {
                             .build();
                     return userRepository.save(newUser);
                 });
+
+        if (user.getRole() == UserRole.ADMIN) {
+            throw new RuntimeException("Admin accounts must sign in using admin email and password.");
+        }
 
         // Ensure role is set to USER for Google logins (Default User)
         if (user.getRole() == null) {
@@ -319,12 +347,16 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String email = request.getEmail() != null ? request.getEmail().trim() : "";
+        if (ADMIN_EMAIL.equalsIgnoreCase(email)) {
+            throw new RuntimeException("This email is reserved for system administration.");
+        }
+        if (userRepository.existsByEmail(email)) {
             throw new RuntimeException("Email already registered");
         }
         User user = User.builder()
                 .name(request.getName())
-                .email(request.getEmail())
+                .email(email)
                 .phone(request.getMobileNumber())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(UserRole.USER)
@@ -359,17 +391,27 @@ public class AuthService {
     public void forgotPassword(ForgotPasswordRequest request) {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new RuntimeException("User with this email does not exist"));
+        if (user.getRole() == UserRole.ADMIN || ADMIN_EMAIL.equalsIgnoreCase(user.getEmail())) {
+            throw new RuntimeException("Admin password cannot be reset via OTP.");
+        }
         otpService.generateAndSendOtp(user.getEmail());
     }
 
     @Transactional
     public void resetPassword(ResetPasswordRequest request) {
+        if (ADMIN_EMAIL.equalsIgnoreCase(request.getEmail())) {
+            throw new RuntimeException("Admin password cannot be reset via OTP.");
+        }
         if (!otpService.verifyOtp(request.getEmail(), request.getOtp())) {
             throw new RuntimeException("Invalid or expired OTP");
         }
 
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new RuntimeException("User not found"));
+
+        if (user.getRole() == UserRole.ADMIN) {
+            throw new RuntimeException("Admin password cannot be reset via OTP.");
+        }
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);

@@ -1,5 +1,6 @@
 package com.eathub.common.tdd;
 
+import com.eathub.common.dto.AuthDTOs.GoogleLoginRequest;
 import com.eathub.common.dto.AuthDTOs.LoginRequest;
 import com.eathub.common.dto.AuthDTOs.AuthResponse;
 import com.eathub.common.entity.Otp;
@@ -140,6 +141,37 @@ class AuthAndSecurityBrdTddTest {
                 && source.contains(".permitAll()");
         assertFalse(hasPermitAllOnPrivateRoutes,
                 "BRD-NFR-01 violation: SecurityConfig permits unauthenticated requests to /v1/orders/**, /v1/users/**, /v1/chef-bookings/**, /v1/support/**");
+    }
+
+    @Test
+    @DisplayName("Admin login succeeds for admin@gmail.com with matching password and rejects wrong password")
+    void adminLogin_validatesPasswordStrictly() {
+        User admin = User.builder()
+                .id("admin-1")
+                .email("admin@gmail.com")
+                .name("EatHub Admin")
+                .role(UserRole.ADMIN)
+                .password(realEncoder.encode("12345@Tx"))
+                .build();
+
+        when(userRepository.findByEmail("admin@gmail.com")).thenReturn(Optional.of(admin));
+        when(passwordEncoder.matches("12345@Tx", admin.getPassword())).thenReturn(true);
+        when(passwordEncoder.matches("wrongpass", admin.getPassword())).thenReturn(false);
+        when(jwtService.generateToken(admin)).thenReturn("admin.jwt.token");
+
+        AuthResponse res = authService.login(new LoginRequest("admin@gmail.com", "12345@Tx"));
+        assertEquals("ADMIN", res.getRole());
+        assertEquals("admin.jwt.token", res.getToken());
+
+        assertThrows(RuntimeException.class,
+                () -> authService.login(new LoginRequest("admin@gmail.com", "wrongpass")));
+    }
+
+    @Test
+    @DisplayName("Google login rejects admin@gmail.com")
+    void googleLogin_blocksAdminAccount() {
+        assertThrows(RuntimeException.class,
+                () -> authService.googleLogin(new GoogleLoginRequest("admin@gmail.com", "Admin", "")));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.eathub.common.tdd;
 import com.eathub.common.dto.ChefBookingDTO;
 import com.eathub.common.dto.MenuItemDTO;
 import com.eathub.common.dto.MenuItemRequestDTO;
+import com.eathub.common.dto.OfferCancelRequestDTO;
 import com.eathub.common.entity.*;
 import com.eathub.common.repository.*;
 import com.eathub.common.service.ChefBookingService;
@@ -45,6 +46,8 @@ class ChefBookingsAndMenuBrdTddTest {
     @Mock private RestaurantRepository restaurantRepository;
     @Mock private HomeFoodProviderRepository homeFoodProviderRepository;
     @Mock private ImageStorageService imageStorageService;
+    @Mock private OrderRepository orderRepository;
+    @Mock private FavoriteRepository favoriteRepository;
 
     @InjectMocks
     private MenuService menuService;
@@ -142,5 +145,73 @@ class ChefBookingsAndMenuBrdTddTest {
         MenuItemDTO updated = menuService.update("mi-1", partial);
         assertEquals("Biryani", updated.getName(), "BRD-FR-09.2 violation: Partial MenuItem update wiped name to null");
         assertEquals(15.0, updated.getPrice(), "BRD-FR-09.2 violation: Partial MenuItem update wiped price to null");
+    }
+
+    @Test
+    @DisplayName("Offer cancellation deactivates offer and broadcasts announcement notification to customers")
+    void cancelOffer_deactivatesOfferAndNotifiesCustomers() {
+        User owner = User.builder().id("owner-1").name("Owner").role(UserRole.RESTAURANT).password("x").build();
+        User customer = User.builder().id("cust-1").name("Customer").role(UserRole.USER).fcmToken("fcm-1").password("x").build();
+        Restaurant rest = Restaurant.builder().id("rest-1").name("Golden Spoon").slug("golden-spoon").owner(owner).build();
+        MenuCategory cat = MenuCategory.builder().id("cat-1").title("Mains").restaurant(rest).build();
+        Offer offer = Offer.builder().id("off-1").isActive(true).type("Percentage Discount").value(20.0).build();
+        MenuItem item = MenuItem.builder()
+                .id("mi-offer-1")
+                .name("Paneer Tikka")
+                .price(12.0)
+                .category(cat)
+                .restaurant(rest)
+                .offer(offer)
+                .build();
+        offer.setMenuItem(item);
+
+        when(menuItemRepository.findById("mi-offer-1")).thenReturn(Optional.of(item));
+        when(menuItemRepository.save(any(MenuItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findByRole(UserRole.USER)).thenReturn(List.of(customer, owner));
+        when(notificationHistoryService.saveNotificationsBatch(anyList(), anyString(), anyString(), eq("OFFER"), eq("restaurant/golden-spoon")))
+                .thenReturn(List.of(Notification.builder().id("notif-1").userId("cust-1").build()));
+
+        OfferCancelRequestDTO req = OfferCancelRequestDTO.builder()
+                .reason("Stock exhausted")
+                .announcementTitle("Offer Ended: Paneer Tikka")
+                .announcementMessage("Our 20% offer on Paneer Tikka has ended due to high demand.")
+                .notifyUsers(true)
+                .audience("ALL_CUSTOMERS")
+                .build();
+
+        var result = menuService.cancelOffer("mi-offer-1", req);
+
+        assertFalse(Boolean.TRUE.equals(offer.getIsActive()));
+        assertEquals(1, result.get("notifiedCount"));
+        verify(notificationHistoryService).saveNotificationsBatch(
+                eq(List.of("cust-1")),
+                eq("Offer Ended: Paneer Tikka"),
+                eq("Our 20% offer on Paneer Tikka has ended due to high demand."),
+                eq("OFFER"),
+                eq("restaurant/golden-spoon"));
+        verify(eventPublisher).publishEvent(any(com.eathub.common.event.NotificationPushEvent.class));
+    }
+
+    @Test
+    @DisplayName("Offer cancellation respects notifyUsers=false without sending notifications")
+    void cancelOffer_skipsNotificationsWhenNotifyUsersFalse() {
+        Restaurant rest = Restaurant.builder().id("rest-1").name("Golden Spoon").slug("golden-spoon").build();
+        Offer offer = Offer.builder().id("off-2").isActive(true).type("Flash Deals").build();
+        MenuItem item = MenuItem.builder().id("mi-offer-2").name("Burger").price(10.0).restaurant(rest).offer(offer).build();
+        offer.setMenuItem(item);
+
+        when(menuItemRepository.findById("mi-offer-2")).thenReturn(Optional.of(item));
+        when(menuItemRepository.save(any(MenuItem.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OfferCancelRequestDTO req = OfferCancelRequestDTO.builder()
+                .reason("Ended early")
+                .notifyUsers(false)
+                .build();
+
+        var result = menuService.cancelOffer("mi-offer-2", req);
+
+        assertFalse(Boolean.TRUE.equals(offer.getIsActive()));
+        assertEquals(0, result.get("notifiedCount"));
+        verifyNoInteractions(notificationHistoryService);
     }
 }

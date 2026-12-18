@@ -2,6 +2,7 @@ package com.eathub.common.controller;
 
 import com.eathub.common.dto.ChefBookingDTO;
 import com.eathub.common.service.ChefBookingService;
+import com.eathub.common.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,6 +16,7 @@ import java.util.Map;
 
 public class ChefBookingController {
     private final ChefBookingService chefBookingService;
+    private final UserService userService;
 
     @PostMapping
     public ResponseEntity<ChefBookingDTO> createBooking(@RequestBody ChefBookingDTO dto) {
@@ -37,7 +39,9 @@ public class ChefBookingController {
     }
 
     @GetMapping("/all")
-    public ResponseEntity<List<ChefBookingDTO>> getAllBookings() {
+    public ResponseEntity<List<ChefBookingDTO>> getAllBookings(
+            @RequestHeader(value = "Authorization", required = false) String token) {
+        userService.requireAdmin(token);
         return ResponseEntity.ok(chefBookingService.getAllBookings());
     }
 
